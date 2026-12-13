@@ -39,6 +39,15 @@ export interface Overview {
   warning: string;
 }
 
+export interface PlanInfo {
+  ready: boolean;
+  running: boolean;
+  adapter: boolean;
+  last: string;
+  next: string;
+  result: number;
+}
+
 export interface Policy {
   enabled: boolean;
   acOnly: boolean;
@@ -67,6 +76,17 @@ export interface Scheduled {
   issue: string;
 }
 
+export interface Software {
+  group: string;
+  name: string;
+  installed: string;
+  running: string;
+  latest: string;
+  status: string;
+  source: string;
+  upgrade: boolean;
+}
+
 export interface Task {
   group: string;
   priority: number;
@@ -85,6 +105,27 @@ export interface Task {
   last: string;
 }
 
+export interface VersionPolicy {
+  hours: number;
+  mode: string;
+  distro: string;
+  windowsPort: string;
+  wslPort: string;
+  scoop: boolean;
+}
+
+export interface VersionReport {
+  policy: VersionPolicy;
+  plan: PlanInfo;
+  products: Software[];
+  checked: number;
+  checking: boolean;
+  pending: boolean;
+  notice: string;
+  details: string;
+  outcome: string;
+}
+
 // ---- Services ----
 
 export const Manager = {
@@ -95,6 +136,7 @@ export const Manager = {
   checkConfig: bind<[string, string], void>("Manager.CheckConfig", (path: string, text: string) => [path, text]),
   /** CheckEndpoint uses the same loopback-only validation as scheduled probes. */
   checkEndpoint: bind<[string], string>("Manager.CheckEndpoint", (raw: string) => [raw]),
+  checkVersions: bind<[], void>("Manager.CheckVersions", () => []),
   configAction: bind<[string, string], void>("Manager.ConfigAction", (path: string, action: string) => [path, action]),
   configs: bind<[], ConfigLink[]>("Manager.Configs", () => []),
   distros: bind<[], string[]>("Manager.Distros", () => []),
@@ -103,6 +145,7 @@ export const Manager = {
   importTasks: bind<[], number>("Manager.ImportTasks", () => []),
   llmDir: bind<[], string>("Manager.LLMDir", () => []),
   log: bind<[string], string>("Manager.Log", (id: string) => [id]),
+  openReleases: bind<[], void>("Manager.OpenReleases", () => []),
   openWeb: bind<[string], void>("Manager.OpenWeb", (id: string) => [id]),
   overview: bind<[], Overview>("Manager.Overview", () => []),
   pick: bind<[boolean], string>("Manager.Pick", (directory: boolean) => [directory]),
@@ -110,9 +153,12 @@ export const Manager = {
   rows: bind<[], Row[]>("Manager.Rows", () => []),
   save: bind<[Task], void>("Manager.Save", (t: Task) => [t]),
   saveConfig: bind<[string, string, string, boolean], void>("Manager.SaveConfig", (path: string, revision: string, text: string, backupOnly: boolean) => [path, revision, text, backupOnly]),
+  saveVersionPolicy: bind<[VersionPolicy], void>("Manager.SaveVersionPolicy", (p: VersionPolicy) => [p]),
   schedules: bind<[], Scheduled[]>("Manager.Schedules", () => []),
   setPower: bind<[boolean, boolean, boolean, number], void>("Manager.SetPower", (on: boolean, ac: boolean, display: boolean, minutes: number) => [on, ac, display, minutes]),
+  startPiUpdate: bind<[], void>("Manager.StartPiUpdate", () => []),
   startup: bind<[boolean, boolean], boolean>("Manager.Startup", (on: boolean, change: boolean) => [on, change]),
+  versionStatus: bind<[], VersionReport>("Manager.VersionStatus", () => []),
   wslAction: bind<[string, string], void>("Manager.WSLAction", (name: string, action: string) => [name, action]),
   wslList: bind<[], Distribution[]>("Manager.WSLList", () => []),
 } as const;

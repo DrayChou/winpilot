@@ -80,6 +80,7 @@ func main() {
 	if err := m.restoreAwake(); err != nil {
 		windows.MessageBox(0, windows.StringToUTF16Ptr("无法恢复防睡眠请求："+err.Error()), windows.StringToUTF16Ptr("WinPilot"), windows.MB_ICONWARNING)
 	}
+	m.initVersions()
 	mygo.Bind(m)
 	app.WhenReady(func() {
 		tray, err := mygo.NewTray(mygo.TrayOptions{Icon: icon, ToolTip: "WinPilot"})
@@ -105,6 +106,7 @@ func main() {
 		go func() {
 			for now := range time.Tick(time.Second) {
 				m.tick(now)
+				m.versionTick(now)
 				if err == nil {
 					menu, key := m.trayMenu(show, previous)
 					if key != previous {

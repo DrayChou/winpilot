@@ -121,10 +121,81 @@
     <main id="updatesPage" hidden>
       <div class="tools">
         <h1>软件更新</h1>
+        <button id="checkVersions" class="primary">检查版本</button>
+      </div>
+      <p id="versionNote" role="status">读取上次检查结果…</p>
+      <section id="versions" class="ledger"></section>
+      <details id="scoopPanel" hidden>
+        <summary id="scoopTitle"></summary>
+        <div id="scoopList" class="ledger"></div>
+      </details>
+      <div class="tools">
+        <h2>Pi 软件栈</h2>
+        <button id="installStack" disabled>更新 Pi 软件栈</button>
+      </div>
+      <p id="planSummary"></p>
+      <p id="verification" role="status"></p>
+      <details id="versionPrefs">
+        <summary>版本来源与自动更新设置</summary>
+        <div class="pair">
+          <label
+            >自动检查<select id="versionHours">
+              <option value="0">仅手动</option>
+              <option value="1">每小时</option>
+              <option value="6">每 6 小时</option>
+              <option value="12">每 12 小时</option>
+              <option value="24">每天</option>
+            </select></label
+          >
+          <label
+            >原计划的安装策略<select id="versionMode">
+              <option value="check">只检查，不安装</option>
+              <option value="idle">定时检查，空闲时安装</option>
+              <option value="scheduled">按原计划执行（可能中断会话）</option>
+            </select></label
+          >
+          <label
+            >Windows Pi Web 本机端口<input
+              id="versionWindows"
+              placeholder="留空不检查运行版本"
+          /></label>
+          <label
+            >WSL Pi Web 本机端口<input
+              id="versionWSL"
+              placeholder="留空不检查运行版本"
+          /></label>
+          <label
+            >WSL 发行版<select id="versionDistro">
+              <option value="">不检测 WSL</option>
+            </select></label
+          >
+          <label
+            ><input type="checkbox" id="versionScoop" /> 对比本机 Scoop
+            清单</label
+          >
+        </div>
+        <p>
+          检查会访问 npm 官方源与 GitHub。仅查询正在运行的 WSL。Scoop 只读本机
+          bucket，不代表上游最新版本。
+        </p>
+        <p>
+          安装沿用 pi-update-daily
+          的时间与范围，不会新建计划。空闲模式遇到会话或状态未知时延期；开启自动检查后当天可重试。WinPilot
+          仅提示新版本。
+        </p>
+        <button id="saveVersionPolicy">保存并检查</button>
+      </details>
+      <details>
+        <summary>Pi 维护记录（摘要）</summary>
+        <pre id="stackLog"></pre>
+      </details>
+      <div class="tools">
+        <h2>自定义更新命令</h2>
         <button id="batchUpdate">依次更新</button>
       </div>
       <p>
-        按自定义命令执行，不检测新版本。未配置的服务可在编辑任务时添加更新命令。
+        仅执行任务中单独配置的更新命令，不包含上面的 Pi
+        软件栈。不要为同一组件再配置定时更新。
       </p>
       <div id="updateRows" class="ledger"></div>
       <h2>最近更新记录</h2>

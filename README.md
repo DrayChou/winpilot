@@ -17,6 +17,8 @@
 | 运行脚本，查看输出 | **运行脚本或命令**，选择运行一次、交互终端或后台持续运行 |
 | 让 Linux 发行版保持运行 | **启动 WSL**，选发行版和「保持运行」 |
 
+在 **软件更新** 里对比 Windows 和 WSL 的 Pi 版本，查看 WinPilot 新版和 Scoop 本地清单。[检测与安装策略](GUIDE.md#软件版本与更新策略)
+
 ## 第一次使用
 
 1. 下载以 `-setup.exe` 结尾的安装程序，或解压 ZIP 到固定目录，启动 `WinPilot.exe`。需要 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。

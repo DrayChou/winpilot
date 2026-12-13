@@ -56,18 +56,19 @@ type entry struct {
 	restore                  bool
 }
 type Manager struct {
-	wake         func(string) error
-	editorMu     sync.Mutex
-	cpu          cpuSample
-	policy       Policy
-	display      bool
-	powerWarning string
-	updateLimit  time.Duration
-	mu           sync.Mutex
-	root         string
-	entries      []*entry
-	closed       bool
-	awake        windows.Handle
+	versionsState versionState
+	wake          func(string) error
+	editorMu      sync.Mutex
+	cpu           cpuSample
+	policy        Policy
+	display       bool
+	powerWarning  string
+	updateLimit   time.Duration
+	mu            sync.Mutex
+	root          string
+	entries       []*entry
+	closed        bool
+	awake         windows.Handle
 }
 
 func validate(t Task) error {

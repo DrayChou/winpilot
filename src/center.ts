@@ -5,6 +5,7 @@ import {
   type ConfigLink,
   type Overview,
 } from "./mygo";
+import { initUpdates, refreshUpdates } from "./updates";
 const el = (id: string) => document.getElementById(id)!;
 const input = (id: string) => el(id) as HTMLInputElement;
 const select = (id: string) => el(id) as HTMLSelectElement;
@@ -446,6 +447,7 @@ async function readLogs() {
 export function refreshCenter() {
   overview().catch(hooks.notify);
   if (page === "logs") readLogs().catch(hooks.notify);
+  if (page === "updates") refreshUpdates().catch(hooks.notify);
   if (page === "updates")
     api
       .history()
@@ -564,6 +566,7 @@ async function batch(action: string) {
 }
 export function initCenter(h: Hooks) {
   hooks = h;
+  initUpdates(h.ask, h.notify);
   for (const name of sections) el(name + "Tab").onclick = () => showPage(name);
   el("manage").onclick = () => showPage("tasks");
   el("quickAdd").onclick = () => h.edit();

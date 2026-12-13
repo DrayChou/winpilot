@@ -39,6 +39,70 @@ async function run() {
         },
         callWith: async (method, args) => {
           switch (method) {
+            case "Manager.History":
+              return "";
+            case "Manager.VersionStatus":
+              return {
+                policy: {
+                  mode: "idle",
+                  hours: 6,
+                  windowsPort: "30141",
+                  wslPort: "30142",
+                  distro: "Ubuntu",
+                  scoop: true,
+                },
+                plan: {
+                  ready: true,
+                  adapter: true,
+                  running: false,
+                  last: "2026-12-12 10:00:00",
+                  next: "2026-12-14 10:00:00",
+                  result: 1,
+                },
+                checking: false,
+                pending: !!window.installs,
+                checked: (Date.now() / 1000) | 0,
+                notice: "",
+                details: "",
+                outcome: "",
+                products: [
+                  ...["Windows", "WSL · Ubuntu"].flatMap((group) => [
+                    {
+                      group,
+                      name: "Pi CLI",
+                      installed: "1.10.0",
+                      running: "",
+                      latest: "1.10.0",
+                      status: "已是最新",
+                      source: "npm",
+                      upgrade: false,
+                    },
+                    {
+                      group,
+                      name: "Pi Web",
+                      installed: "0.22.1",
+                      running: "0.22.1",
+                      latest: "0.22.2",
+                      status: "可更新",
+                      source: "npm",
+                      upgrade: true,
+                    },
+                  ]),
+                  {
+                    group: "Scoop",
+                    name: "demo",
+                    installed: "1.0.0",
+                    running: "",
+                    latest: "1.1.0",
+                    status: "可更新",
+                    source: "本机 bucket",
+                    upgrade: true,
+                  },
+                ],
+              };
+            case "Manager.StartPiUpdate":
+              window.installs = (window.installs || 0) + 1;
+              return;
             case "Manager.Distros":
               return ["Ubuntu", "Debian"];
             case "Manager.Pick":
@@ -242,6 +306,21 @@ async function run() {
     console.log(
       "New task chooser, EXE, passive/active watch, WSL, drop, duplicate guard: OK",
     );
+    await page.click("#updatesTab");
+    await page.waitForSelector("#versions .available");
+    await page.waitForTimeout(100);
+    await shot("wp-updates");
+    assert.equal(await page.locator("#versions .available").count(), 2);
+    assert.equal(await page.isVisible("#scoopList"), false);
+    await page.click("#installStack");
+    await page.click("#no");
+    assert.equal(await page.evaluate(() => window.installs || 0), 0);
+    await page.click("#installStack");
+    await page.click("#yes");
+    await page.waitForFunction(()=>window.installs===1);
+    await page.waitForSelector("#installStack:disabled");
+    assert.equal(await page.evaluate(() => window.installs), 1);
+    console.log("Version groups, confirmation, single stack request: OK");
     assert.deepEqual(errors, []);
     console.log(
       "Batch filtering, missing endpoint, log scroll and single read: OK",

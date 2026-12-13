@@ -19,7 +19,7 @@ The app uses Chinese labels. Open **添加任务** (Add task) and choose one of 
 | Run a script and read its output | **运行脚本或命令** (Run script or command). Run once, open a terminal, or keep a process running in the background. |
 | Keep a Linux distribution running | **启动 WSL** (Start WSL). Pick a distribution and choose **保持运行** (Keep running). |
 
-Open **软件更新** (Software updates) to compare Pi versions on Windows and WSL, check WinPilot releases, and inspect local Scoop manifests. [Update policies (Chinese)](GUIDE.md#软件版本与更新策略)
+Open **软件更新** (Software updates) to compare Pi versions on Windows and WSL, see session activity and retry times, check WinPilot releases, and inspect local Scoop manifests. [Update policies (Chinese)](GUIDE.md#软件版本与更新策略)
 
 ## First run
 

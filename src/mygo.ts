@@ -40,6 +40,7 @@ export interface Overview {
 }
 
 export interface PlanInfo {
+  independent: boolean;
   ready: boolean;
   running: boolean;
   adapter: boolean;
@@ -115,6 +116,8 @@ export interface VersionPolicy {
 }
 
 export interface VersionReport {
+  activity: string;
+  retryAt: number;
   policy: VersionPolicy;
   plan: PlanInfo;
   products: Software[];

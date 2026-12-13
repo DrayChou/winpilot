@@ -136,7 +136,16 @@ export async function refreshUpdates() {
   const id = ++seq;
   const r = await api.versionStatus();
   if (id !== seq) return;
-  const key = JSON.stringify(r);
+  const {activity, retryAt, ...snapshot} = r;
+  const idle = r.policy.mode === "idle" && r.plan.adapter;
+  el("idleInfo").hidden = !idle;
+  if (idle) {
+    el("webActivity").textContent = activity || "正在检查两端会话…";
+    const due = retryAt * 1000;
+    const retry = due ? (Date.now() >= due ? "已到重试时间，等待调度" : `最早重试 ${new Date(due).toTimeString().slice(0,8)}`) : "";
+    el("retryInfo").textContent = [r.plan.independent ? "按组件判断，忙碌的组件单独延期" : "整组等待空闲", retry].filter(Boolean).join(" · ");
+  }
+  const key = JSON.stringify(snapshot);
   if (signature === key) return;
   if (!report) fill(r.policy);
   report = r;
@@ -197,7 +206,7 @@ export function initUpdates(
         targets.join("；") +
           "。原计划会检查整个软件栈，已成功执行过的日期可能跳过。" +
           (report.policy.mode === "idle"
-            ? "有活跃会话时延期。"
+            ? report.plan.independent ? "各组件独立判断，空闲组件可先更新。" : "有活跃会话时整组延期。"
             : "可能中断正在运行的 Pi 会话。"),
       )
     )

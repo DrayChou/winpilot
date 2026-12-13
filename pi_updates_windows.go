@@ -25,14 +25,17 @@ type VersionPolicy struct {
 	Scoop       bool   `json:"scoop"`
 }
 type PlanInfo struct {
-	Ready   bool   `json:"ready"`
-	Running bool   `json:"running"`
-	Adapter bool   `json:"adapter"`
-	Last    string `json:"last"`
-	Next    string `json:"next"`
-	Result  int64  `json:"result"`
+	Independent bool   `json:"independent"`
+	Ready       bool   `json:"ready"`
+	Running     bool   `json:"running"`
+	Adapter     bool   `json:"adapter"`
+	Last        string `json:"last"`
+	Next        string `json:"next"`
+	Result      int64  `json:"result"`
 }
 type VersionReport struct {
+	Activity string        `json:"activity"`
+	RetryAt  int64         `json:"retryAt"`
 	Policy   VersionPolicy `json:"policy"`
 	Plan     PlanInfo      `json:"plan"`
 	Products []Software    `json:"products"`
@@ -45,16 +48,20 @@ type VersionReport struct {
 }
 type versionState struct {
 	sync.Mutex
-	report      VersionReport
-	initialized bool
-	nextPlan    time.Time
-	watching    bool
-	baseline    string
-	requested   time.Time
-	lastRetry   time.Time
-	launching   bool
-	read        func() PlanInfo
-	launch      func(string) error
+	report       VersionReport
+	initialized  bool
+	nextPlan     time.Time
+	watching     bool
+	baseline     string
+	requested    time.Time
+	lastRetry    time.Time
+	sampling     bool
+	nextSample   time.Time
+	samplePolicy VersionPolicy
+	activity     string
+	launching    bool
+	read         func() PlanInfo
+	launch       func(string) error
 }
 
 // The caller never supplies the executable, task name or arguments. Refuse unrelated same-name plans.
@@ -68,7 +75,7 @@ $wrapper=Join-Path $base 'run-hidden-wait.vbs'
 $valid=($t.Principal.UserId -in @($me.Name,$me.User.Value,$env:USERNAME) -and $t.Principal.RunLevel -eq 'Limited' -and $t.Actions.Count -eq 1 -and $t.Actions[0].Execute -eq (Join-Path $env:SystemRoot 'System32\wscript.exe') -and $t.Actions[0].Arguments -eq ('//B "'+$wrapper+'" "'+$path+'"') -and $t.Settings.Enabled -and $t.Settings.AllowDemandStart -and $t.Settings.MultipleInstances -eq 'IgnoreNew')
 if(!$valid){exit 2}
 $i=Get-ScheduledTaskInfo -InputObject $t
-[pscustomobject]@{ready=$true;running=($t.State -in 'Running','Queued');adapter=[bool](Select-String -Path $path -SimpleMatch 'WinPilot policy v1' -Quiet);last=$(if($i.LastRunTime){$i.LastRunTime.ToString('yyyy-MM-dd HH:mm:ss')}else{''});next=$(if($i.NextRunTime){$i.NextRunTime.ToString('yyyy-MM-dd HH:mm:ss')}else{''});result=[long]$i.LastTaskResult}|ConvertTo-Json -Compress`
+[pscustomobject]@{independent=[bool](Select-String -Path $path -SimpleMatch 'WinPilot independent components v1' -Quiet);ready=$true;running=($t.State -in 'Running','Queued');adapter=[bool](Select-String -Path $path -SimpleMatch 'WinPilot policy v1' -Quiet);last=$(if($i.LastRunTime){$i.LastRunTime.ToString('yyyy-MM-dd HH:mm:ss')}else{''});next=$(if($i.NextRunTime){$i.NextRunTime.ToString('yyyy-MM-dd HH:mm:ss')}else{''});result=[long]$i.LastTaskResult}|ConvertTo-Json -Compress`
 
 func readPlan() PlanInfo {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -134,7 +141,9 @@ func (m *Manager) VersionStatus() VersionReport {
 	v := &m.versionsState
 	v.Lock()
 	defer v.Unlock()
-	return v.report
+	r := v.report
+	v.idleStatus(&r, time.Now())
+	return r
 }
 func (m *Manager) SaveVersionPolicy(p VersionPolicy) error {
 	if err := validatePolicy(p); err != nil {
@@ -185,7 +194,21 @@ func verification(before, after []Software, plan PlanInfo) string {
 		return "无法复核计划任务"
 	}
 	if plan.Result == 3 {
-		return "更新已延期，等待空闲"
+		var done []string
+		for _, s := range before {
+			if s.Source != "npm" || !s.Upgrade {
+				continue
+			}
+			for _, a := range after {
+				if a.Group == s.Group && a.Name == s.Name && a.Installed != "" && !newer(s.Latest, a.Installed) && (a.Name != "Pi Web" || a.Running == a.Installed) {
+					done = append(done, a.Group+" "+a.Name+" "+a.Installed)
+				}
+			}
+		}
+		if len(done) > 0 {
+			return "已复核：" + strings.Join(done, "、") + "；其余步骤有延期"
+		}
+		return "原计划有步骤延期，请查看维护记录"
 	}
 	if plan.Result != 0 {
 		return fmt.Sprintf("计划返回 %d，已重新检查版本", plan.Result)
@@ -212,7 +235,7 @@ func verification(before, after []Software, plan PlanInfo) string {
 }
 
 // Never return command output, credentials, or session IDs. Extract only known maintenance events.
-var safeEvent = regexp.MustCompile(`^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d) (Windows Pi(?: Web)? (?:verified|unchanged): [0-9.]+|WSL maintenance: WSL updater exit [0-9]+|WSL maintenance (?:completed|deferred)|daily end failed=(?:True|False) deferred=(?:True|False)|WinPilot: (?:busy or unknown; deferred|check only; no install)|rollback verified: [0-9.]+|Update-Windows(?:Pi|Web):|smoke failed)`)
+var safeEvent = regexp.MustCompile(`^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d) (Windows Pi(?: Web)? (?:verified|unchanged): [0-9.]+|WSL maintenance: WSL updater exit [0-9]+|WSL maintenance (?:completed|deferred)|daily end failed=(?:True|False) deferred=(?:True|False)|WinPilot: (?:(?:Windows Web )?busy or unknown; deferred|check only; no install)|rollback verified: [0-9.]+|Update-Windows(?:Pi|Web):|smoke failed)`)
 
 func maintenanceSummary() string {
 	f, err := os.Open(filepath.Join(os.Getenv("LOCALAPPDATA"), "PiStackMaintenance", "update.log"))
@@ -378,8 +401,11 @@ func (m *Manager) observePlan() {
 		return
 	}
 	r.Plan = p
-	last, _ := time.ParseInLocation(time.DateTime, p.Last, time.Local)
-	if p.Result == 3 && !last.IsZero() && now.Sub(last) >= 15*time.Minute && r.Policy.Mode == "idle" && piAvailable(r.Products) && r.Policy.Hours > 0 && now.Sub(v.lastRetry) >= 15*time.Minute && strings.HasPrefix(p.Last, now.Format(time.DateOnly)) {
+	due := retryAfter(*r, v.lastRetry, now)
+	if !due.IsZero() && now.Before(due) && due.Before(v.nextPlan) {
+		v.nextPlan = due
+	}
+	if !due.IsZero() && !now.Before(due) {
 		v.lastRetry = now
 		go m.startPi(true)
 	}

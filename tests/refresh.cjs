@@ -54,12 +54,15 @@ async function run() {
                 plan: {
                   ready: true,
                   adapter: true,
+                  independent: true,
                   running: false,
                   last: "2026-12-12 10:00:00",
                   next: "2026-12-14 10:00:00",
                   result: 1,
                 },
                 checking: false,
+                activity: "Windows Pi Web：运行 1　·　WSL Pi Web：空闲",
+                retryAt: window.installs ? 0 : Math.floor(Date.now()/1000)+900,
                 pending: !!window.installs,
                 checked: (Date.now() / 1000) | 0,
                 notice: "",
@@ -312,6 +315,8 @@ async function run() {
     await shot("wp-updates");
     assert.equal(await page.locator("#versions .available").count(), 2);
     assert.equal(await page.isVisible("#scoopList"), false);
+    assert.match(await page.innerText("#idleInfo"), /运行 1.*WSL Pi Web：空闲/);
+    assert.match(await page.innerText("#retryInfo"), /按组件判断.*最早重试/);
     await page.click("#installStack");
     await page.click("#no");
     assert.equal(await page.evaluate(() => window.installs || 0), 0);

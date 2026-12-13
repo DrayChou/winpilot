@@ -13,7 +13,9 @@ try {
   New-Item -ItemType Directory -Path $out | Out-Null
   $base = "WinPilot-$version-windows-x64"
   $bin = 'build/windows-amd64'
-  Copy-Item "$bin/WinPilot.exe", "$bin/icon.png", README.md, DEPLOY.md $stage.FullName
+  Copy-Item "$bin/WinPilot.exe", "$bin/icon.png", README.md, README.en.md, DEPLOY.md, GUIDE.md $stage.FullName
+  New-Item -ItemType Directory -Path "$($stage.FullName)/assets" | Out-Null
+  Copy-Item assets/overview.png "$($stage.FullName)/assets/overview.png"
   Copy-Item "$bin/winpilot-setup-$version-amd64.exe" "$out/$base-setup.exe"
   Compress-Archive "$($stage.FullName)/*" "$out/$base.zip"
   Get-ChildItem $out -File | ForEach-Object { (Get-FileHash $_.FullName).Hash.ToLowerInvariant() + '  ' + $_.Name } | Set-Content "$out/SHA256SUMS.txt" -Encoding ascii

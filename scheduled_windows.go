@@ -13,6 +13,7 @@ import (
 )
 
 type Scheduled struct {
+	Demand    bool   `json:"demand"`
 	Name      string `json:"name"`
 	State     string `json:"state"`
 	Triggers  string `json:"triggers"`
@@ -33,7 +34,7 @@ $rows=@(Get-ScheduledTask | Where-Object {
  $a=@($_.Actions)
  if($a.Count -eq 1 -and $a[0].Execute){
   $triggers=@($_.Triggers | ForEach-Object { ($_.CimClass.CimClassName -replace '^MSFT_Task|Trigger$','') + $(if($_.Repetition.Interval){' '+$_.Repetition.Interval}) })
-  [pscustomobject]@{name=($_.TaskPath+$_.TaskName).TrimStart('\');state=[string]$_.State;triggers=($triggers -join ', ');program=[Environment]::ExpandEnvironmentVariables($a[0].Execute.Trim('"'));arguments=[string]$a[0].Arguments;dir=[Environment]::ExpandEnvironmentVariables([string]$a[0].WorkingDirectory)}
+  [pscustomobject]@{name=($_.TaskPath+$_.TaskName).TrimStart('\');state=[string]$_.State;demand=[bool]($_.Settings.AllowDemandStart -and $_.Settings.Enabled -and $_.Settings.MultipleInstances -eq 'IgnoreNew');triggers=($triggers -join ', ');program=[Environment]::ExpandEnvironmentVariables($a[0].Execute.Trim('"'));arguments=[string]$a[0].Arguments;dir=[Environment]::ExpandEnvironmentVariables([string]$a[0].WorkingDirectory)}
  }
 })
 ConvertTo-Json -InputObject $rows -Compress

@@ -1,0 +1,130 @@
+#newTask,
+#editor {
+  width: min(580px, 94vw);
+  padding: 22px;
+}
+#newTask p {
+  margin: 16px 0 10px;
+}
+.choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.choices button {
+  text-align: left;
+  padding: 16px 12px;
+  min-height: 78px;
+  background: var(--bg);
+}
+.choices button:hover,
+.choices button:focus-visible {
+  background: var(--select);
+  border-color: var(--accent);
+}
+.choices b {
+  font-size: 15px;
+}
+#shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#fromPlan {
+  border: 0;
+  padding: 14px 0 6px;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#editor {
+  padding-block: 0;
+  scroll-padding-block: 65px 90px;
+}
+#form > .tools:first-child,
+.saveBar {
+  position: sticky;
+  z-index: 1;
+  background: var(--panel);
+  padding: 12px 0;
+}
+#form > .tools:first-child {
+  top: 0;
+  border-bottom: 1px solid var(--border);
+}
+.saveBar {
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-top: 1px solid var(--border);
+}
+.saveBar button {
+  flex: none;
+}
+#form #error {
+  margin-right: auto;
+  max-height: 65px;
+  overflow: auto;
+}
+#form .tools input {
+  flex: 1;
+}
+#form label {
+  min-width: 0;
+}
+#form .pair:has(> label[hidden]) {
+  grid-template-columns: 1fr;
+}
+#healthRow label {
+  margin: 0 0 5px;
+}
+#sourceName {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#choose {
+  flex: none;
+}
+#advanced {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+#advanced > summary {
+  font-weight: 600;
+}
+#advanced > div:not(:empty),
+#advanced details {
+  margin-top: 12px;
+}
+#advanced #updates {
+  border-bottom: 0;
+}
+#form > div:empty {
+  display: none;
+}
+#hint,
+#planNote,
+#newTask > small {
+  font-size: 12px;
+  line-height: 1.55;
+}
+#newTask > small {
+  margin-top: 10px;
+}
+#probeResult {
+  color: var(--text);
+}
+@media (max-height: 620px) {
+  #form {
+    gap: 9px;
+  }
+  .choices button {
+    padding: 10px;
+    min-height: 66px;
+  }
+  #newTask {
+    padding: 16px;
+  }
+}

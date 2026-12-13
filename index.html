@@ -204,32 +204,51 @@
       />
       <div id="candidates"></div>
     </dialog>
-    <dialog id="editor">
+    <dialog id="newTask" aria-labelledby="newTitle">
+      <div class="tools">
+        <h2 id="newTitle">添加任务</h2>
+        <button id="dismissNew">取消</button>
+      </div>
+      <p>你希望 WinPilot 做什么？</p>
+      <div class="choices">
+        <button id="fromApp">
+          <b>打开应用</b><small>选择 EXE，自动填写名称和目录</small>
+        </button>
+        <button id="fromWatch">
+          <b>监测已有服务</b><small>检查本机端口或网页，按需唤醒</small>
+        </button>
+        <button id="fromScript">
+          <b>运行脚本或命令</b><small>选择脚本文件，或自己输入命令</small>
+        </button>
+        <button id="fromWSL">
+          <b>启动 WSL</b><small>唤醒一次，或让发行版保持运行</small>
+        </button>
+      </div>
+      <p>常用模板</p>
+      <div id="shortcuts"></div>
+      <button id="fromPlan">从 Windows 计划任务复制启动动作</button>
+      <small
+        >也可以将单个 EXE、BAT、CMD 或 PS1
+        文件拖到主窗口。保存不会立即运行命令。</small
+      >
+    </dialog>
+    <dialog id="editor" aria-labelledby="heading">
       <form id="form">
         <div class="tools">
           <h2 id="heading">添加任务</h2>
           <button type="button" id="cancel">取消</button>
         </div>
-        <div class="options">
-          <button type="button" id="choose">选择程序或脚本</button
-          ><button type="button" id="folder">选择工作目录</button>
+        <select hidden id="preset" aria-label="模板"></select>
+        <div id="fileRow" class="tools">
+          <span id="sourceName"></span
+          ><button type="button" id="choose">选择程序或脚本</button>
         </div>
-        <div class="pair">
-          <label
-            >服务分组<input
-              id="group"
-              maxlength="64"
-              placeholder="未分组"
-              list="knownGroups" /></label
-          ><label
-            >启动顺序（同批次小号优先）<input
-              id="priority"
-              type="number"
-              min="0"
-              max="999"
-          /></label>
-        </div>
-        <label id="presets">快速填入<select id="preset"></select></label>
+        <label id="wslMode" hidden
+          >启动方式<select id="wslKind">
+            <option value="once">唤醒一次</option>
+            <option value="service">保持运行</option>
+          </select></label
+        >
         <label id="distros" hidden
           >WSL 发行版<select id="distro"></select
         ></label>
@@ -240,66 +259,120 @@
               required
               maxlength="80"
               placeholder="例如 Pi Web" /></label
-          ><label
+          ><label id="modeField"
             >运行方式<select id="mode">
-              <option value="service">后台服务</option>
-              <option value="watch">外部服务 · 检查与唤醒</option>
-              <option value="native">原生 EXE（一次性，不经过 CMD）</option>
+              <option value="service">后台持续运行</option>
+              <option value="watch" hidden>监测已有服务</option>
+              <option value="native">直接打开应用</option>
               <option value="terminal">交互终端</option>
               <option value="once">一次性命令（不托管子进程）</option>
             </select></label
           >
         </div>
-        <label
-          ><span id="syntax">启动命令 · CMD 语法</span
-          ><input
-            required
-            id="command"
-            placeholder='例如 pi-web 或 powershell.exe -NoProfile -File "D:\my script.ps1"'
-        /></label>
-        <label
-          >工作目录<input id="dir" placeholder="留空使用用户主目录"
-        /></label>
+        <div id="commandSlot"></div>
+        <div id="healthSlot"></div>
         <div class="options">
           <label
             ><input type="checkbox" id="auto" /><span id="autoLabel"
               >随 WinPilot 启动</span
             ></label
-          ><label
-            >延迟（秒）<input
-              type="number"
-              id="delay"
-              min="0"
-              max="86400"
-              required /></label
-          ><label><input type="checkbox" id="keep" /> 异常退出重试</label>
+          ><label id="keepField"
+            ><input type="checkbox" id="keep" /> 异常退出重试</label
+          >
         </div>
-        <label
-          >本机健康检查（可选，端口占用时阻止重复启动）<input
-            id="health"
-            placeholder="例如 8384 或 http://127.0.0.1:8080/health"
-        /></label>
-        <label id="stopField"
-          >停止命令（可选，等待 15 秒后强制停止）<input
-            id="stop"
-            placeholder="使用程序提供的正常关闭命令，留空则直接结束进程树"
-        /></label>
-        <details id="updates">
-          <summary>更新设置</summary>
+        <div id="wakePanel" hidden>
           <label
-            >更新命令<input
-              id="update"
-              placeholder="例如 scoop update syncthing" /></label
-          ><label
-            >每天执行时间（留空仅手动）<input type="time" id="daily"
-          /></label>
-          <p>
-            更新会先停止后台服务（超时强制结束），完成后尝试重新启动。交互任务运行时跳过定时更新。
-          </p>
-        </details>
+            >唤醒计划<input
+              type="search"
+              id="plan"
+              autocomplete="off"
+              placeholder="按名称筛选或输入完整任务名"
+              list="plans" /></label
+          ><datalist id="plans"></datalist>
+          <small id="planNote"></small>
+        </div>
         <p id="hint"></p>
-        <p id="error" role="alert"></p>
-        <button class="primary" id="save">保存任务</button>
+        <details id="advanced">
+          <summary>更多设置</summary>
+          <div class="pair">
+            <label
+              >服务分组<input
+                id="group"
+                maxlength="64"
+                placeholder="未分组"
+                list="knownGroups" /></label
+            ><label
+              >启动延迟（秒）<input
+                type="number"
+                id="delay"
+                min="0"
+                max="86400"
+                required
+            /></label>
+          </div>
+          <div id="processSettings">
+            <label id="cmdField"
+              ><span id="syntax">启动命令</span
+              ><input
+                id="command"
+                placeholder="输入要运行的命令"
+                autocomplete="off"
+            /></label>
+            <label
+              >工作目录
+              <div class="tools">
+                <input id="dir" placeholder="默认使用用户主目录" /><button
+                  type="button"
+                  id="folder"
+                >
+                  选择目录
+                </button>
+              </div></label
+            >
+            <label
+              >启动顺序（小号优先）<input
+                id="priority"
+                type="number"
+                min="0"
+                max="999"
+            /></label>
+          </div>
+          <div id="optionalHealth">
+            <div id="healthRow">
+              <label for="health">本机端口或 HTTP 地址</label>
+              <div class="tools">
+                <input
+                  id="health"
+                  placeholder="8384 或 http://127.0.0.1:8080/health"
+                /><button type="button" id="probe">立即检查</button>
+              </div>
+              <small id="probeResult" role="status"></small>
+            </div>
+          </div>
+          <label id="stopField"
+            >停止命令（可选，等待 15 秒后强制停止）<input
+              id="stop"
+              placeholder="使用程序提供的正常关闭命令，留空则直接结束进程树"
+          /></label>
+          <details id="updates">
+            <summary>更新设置</summary>
+            <label
+              >更新命令<input
+                id="update"
+                placeholder="例如 scoop update syncthing" /></label
+            ><label
+              >每天执行时间（留空仅手动）<input type="time" id="daily"
+            /></label>
+            <p>
+              更新会先停止后台服务（超时强制结束），完成后尝试重新启动。交互任务运行时跳过定时更新。
+            </p>
+          </details>
+        </details>
+        <div class="saveBar">
+          <p id="error" role="alert"></p>
+          <button type="button" id="backNew">返回</button
+          ><button class="primary" id="save">保存任务</button>
+        </div>
       </form>
     </dialog>
     <dialog id="confirm">

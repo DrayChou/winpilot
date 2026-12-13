@@ -64,6 +64,9 @@ func (m *Manager) LLMDir() string {
 	}
 	return ""
 }
+
+var dropped = mygo.NewEvent[[]string]("taskFiles")
+
 func main() {
 	app := mygo.App
 	if !app.RequestSingleInstanceLock() {
@@ -81,6 +84,7 @@ func main() {
 	app.WhenReady(func() {
 		tray, err := mygo.NewTray(mygo.TrayOptions{Icon: icon, ToolTip: "WinPilot"})
 		w := mygo.NewWindow(mygo.WindowOptions{Title: "WinPilot", Width: 1140, Height: 740, MinWidth: 850, MinHeight: 560, Hidden: err == nil && slices.Contains(os.Args, "--tray"), URL: "/", StateKey: "main"})
+		w.OnFileDrop(func(e *mygo.FileDropEvent) { _ = dropped.Emit(w, e.Paths) })
 		show := func() { w.Show(); w.Restore(); w.Focus() }
 		app.OnSecondInstance(func(_ []string, _ string) { show() })
 		quitting := false

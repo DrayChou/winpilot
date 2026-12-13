@@ -74,7 +74,7 @@ func validate(t Task) error {
 	if t.Priority < 0 || t.Priority > 999 {
 		return errors.New("启动顺序范围为 0 到 999")
 	}
-	if strings.TrimSpace(t.Name) == "" || strings.TrimSpace(t.Command) == "" || strings.ContainsAny(t.Command+t.Update+t.Dir+t.Stop, "\r\n\x00") {
+	if strings.TrimSpace(t.Name) == "" || (t.Mode != "watch" && strings.TrimSpace(t.Command) == "") || strings.ContainsAny(t.Command+t.Update+t.Dir+t.Stop, "\r\n\x00") {
 		return errors.New("请输入名称和单行命令")
 	}
 	if t.Health != "" {
@@ -85,7 +85,7 @@ func validate(t Task) error {
 	if _, _, err := commandLine(t.Command, t.Mode); err != nil {
 		return err
 	}
-	if t.Mode == "watch" && (t.Auto && t.Health == "" || t.Daily != "" || t.Update != "" || t.Stop != "" || strings.ContainsAny(t.Command, `"/*?`)) {
+	if t.Mode == "watch" && (t.Auto && (t.Health == "" || !hasWake(t)) || t.Daily != "" || t.Update != "" || t.Stop != "" || strings.ContainsAny(t.Command, `"/*?`)) {
 		return errors.New("请填写 Windows 任务名称和本机健康检查地址，不配置更新或停止命令")
 	}
 	if !slices.Contains([]string{"service", "terminal", "once", "native", "watch"}, t.Mode) || t.Delay < 0 || t.Delay > 86400 || t.Keep && t.Mode != "service" {

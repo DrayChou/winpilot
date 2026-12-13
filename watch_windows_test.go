@@ -67,6 +67,30 @@ func TestWatchRecovery(t *testing.T) {
 		t.Fatal("paused")
 	}
 }
+func TestMonitorWithoutWake(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer server.Close()
+	task := Task{Name: "local", Mode: "watch", Health: server.URL}
+	check(t, validate(task))
+	task.Auto = true
+	if validate(task) == nil {
+		t.Fatal("automatic wake needs a task")
+	}
+	task.Auto = false
+	m := fixture(t, task)
+	r := stepWatch(t, m, "auto")
+	if r.State != "在线" {
+		t.Fatal(r.State)
+	}
+	for _, action := range []string{"resume", "wake"} {
+		if m.Action(r.Task.ID, action) == nil {
+			t.Fatal(action)
+		}
+	}
+	if m.CheckEndpoint("http://example.org:80/") != "地址无效" || m.CheckEndpoint(server.URL) != "HTTP 正常" {
+		t.Fatal("loopback check")
+	}
+}
 func TestWatchOccupied(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
 	defer server.Close()

@@ -179,7 +179,11 @@ export function renderCenter(data: Row[]) {
       ...(t.mode === "watch"
         ? [
             hooks.button("检查", () => hooks.action(t, "check"), !t.health),
-            hooks.button("唤醒", () => hooks.action(t, "wake"), !t.health),
+            hooks.button(
+              "唤醒",
+              () => hooks.action(t, "wake"),
+              !t.health || !t.command,
+            ),
           ]
         : []),
       hooks.button("日志", () => inspectTask(t.id)),

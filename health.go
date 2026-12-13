@@ -39,6 +39,8 @@ func listening(addr string) bool {
 
 var localHTTP = &http.Client{Timeout: 1500 * time.Millisecond, Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
+// CheckEndpoint uses the same loopback-only validation as scheduled probes.
+func (m *Manager) CheckEndpoint(raw string) string { return probe(raw) }
 func probe(raw string) string {
 	addr, web, err := endpoint(raw)
 	if err != nil {

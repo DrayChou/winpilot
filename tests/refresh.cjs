@@ -33,8 +33,26 @@ async function run() {
         return 1;
       };
       window.mygo = {
-        callWith: async (method) => {
+        on: (name, fn) => {
+          window[name] = fn;
+          return () => {};
+        },
+        callWith: async (method, args) => {
           switch (method) {
+            case "Manager.Distros":
+              return ["Ubuntu", "Debian"];
+            case "Manager.Pick":
+              return "C:\\Demo Folder\\Tool.exe";
+            case "Manager.Schedules":
+              return [
+                { name: "Wake Demo", demand: true },
+                { name: "Disabled", demand: false },
+              ];
+            case "Manager.CheckEndpoint":
+              return "端口在线";
+            case "Manager.Save":
+              window.saved = args[0];
+              return;
             case "Manager.Rows":
               return Array.from({ length: 18 }, (_, i) => ({
                 task: {
@@ -62,6 +80,7 @@ async function run() {
               return {
                 cpu: 12,
                 memory: 34,
+                memoryText: "5.4 / 16 GB",
                 policy: {},
                 supply: "AC",
                 host: "Demo",
@@ -158,6 +177,71 @@ async function run() {
       return [v.scrollTop, window.reads - before, v.innerText.includes("line")];
     });
     assert.deepEqual(stats, [40, 1, true]);
+    const shot = async (name) => {
+      if (process.env.WP_SCREEN)
+        await page.screenshot({
+          path: path.join(process.env.WP_SCREEN, name + ".png"),
+        });
+    };
+    await page.click("#homeTab");
+    await page.click("#quickAdd");
+    await shot("wp-choice");
+    await page.click("#fromApp");
+    await shot("wp-app");
+    assert.equal(await page.isVisible("#command"), false);
+    assert.equal(await page.inputValue("#name"), "Tool");
+    await page.click("#save");
+    await page.waitForFunction(() => window.saved?.mode === "native");
+    assert.equal(
+      await page.evaluate(() => window.saved.command),
+      '"C:\\Demo Folder\\Tool.exe"',
+    );
+    await page.click("#add");
+    await page.click("#fromWatch");
+    await page.fill("#name", "Local");
+    await page.fill("#health", "9876");
+    await page.click("#probe");
+    await page.waitForSelector("#probeResult:not(:empty)");
+    await shot("wp-watch");
+    await page.click("#save");
+    await page.waitForFunction(() => window.saved?.mode === "watch");
+    assert.equal(await page.evaluate(() => window.saved.command), "");
+    await page.click("#add");
+    await page.click("#fromWatch");
+    await page.fill("#name", "Wake");
+    await page.fill("#health", "9877");
+    await page.check("#auto");
+    await page.waitForSelector("#plans option", { state: "attached" });
+    assert.equal(await page.locator("#plans option").count(), 1);
+    await page.fill("#plan", "Wake Demo");
+    await page.click("#save");
+    await page.waitForFunction(() => window.saved?.auto === true);
+    await page.click("#add");
+    await page.click("#fromWSL");
+    await page.selectOption("#distro", "Debian");
+    await page.selectOption("#wslKind", "service");
+    assert.match(await page.inputValue("#command"), /Debian.*sleep infinity/);
+    await page.click("#cancel");
+    await page.evaluate(() => window.taskFiles(["C:\\Test\\Run.ps1"]));
+    assert.equal(await page.inputValue("#name"), "Run");
+    assert.equal(await page.isVisible("#command"), false);
+    await page.click("#cancel");
+    await page.click("#add");
+    await page.click("#fromScript");
+    assert.equal(await page.isVisible("#command"), true);
+    await page.fill("#name", "Demo 1");
+    await page.fill("#command", "echo hello");
+    await page.click("#save");
+    await page.waitForSelector("#error:not(:empty)");
+    await page.fill("#name", "Other");
+    await page.fill("#command", "Demo1");
+    await page.click("#save");
+    await page.click("#no");
+    assert.equal(await page.isVisible("#editor"), true);
+    await page.click("#cancel");
+    console.log(
+      "New task chooser, EXE, passive/active watch, WSL, drop, duplicate guard: OK",
+    );
     assert.deepEqual(errors, []);
     console.log(
       "Batch filtering, missing endpoint, log scroll and single read: OK",

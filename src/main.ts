@@ -1,5 +1,7 @@
 import "./style.css";
 import "./center.css";
+import "./create.css";
+import { events } from "./mygo";
 import {
   initCenter,
   relatedConfigs,
@@ -18,9 +20,10 @@ const input = (id: string) => el<HTMLInputElement>(id);
 const editor = el<HTMLDialogElement>("editor"),
   preset = el<HTMLSelectElement>("preset");
 const templates: Record<string, Partial<Task>> = {
-  自定义命令: {},
+  自定义命令: { mode: "once" },
+  监测已有服务: { mode: "watch" },
   "Pi CLI": { command: "pi.cmd", mode: "terminal" },
-  "Pi Web": { command: "pi-web.cmd" },
+  "Pi Web": { command: "pi-web.cmd", mode: "service" },
   Syncthing: {
     command: "syncthing serve --no-browser --no-restart",
     update: "scoop update syncthing",
@@ -35,6 +38,7 @@ const templates: Record<string, Partial<Task>> = {
     mode: "once",
   },
   "Ubuntu 保活": {
+    mode: "service",
     command: "wsl.exe -d Ubuntu --exec sleep infinity",
     keep: true,
   },
@@ -94,17 +98,75 @@ function fill(t: Partial<Task>) {
   el("error").textContent = "";
   modeChanged();
 }
+let planSeq = 0,
+  probeSeq = 0;
+function wakeOptions() {
+  const visible =
+    input("mode").value === "watch" &&
+    (input("auto").checked || !!input("plan").value);
+  el("wakePanel").hidden = !visible;
+  input("plan").required =
+    input("mode").value === "watch" && input("auto").checked;
+  if (!visible || el("plans").childElementCount) return;
+  const seq = ++planSeq;
+  setText(el("planNote"), "正在读取可按需运行的计划任务…");
+  api
+    .schedules()
+    .then((tasks) => {
+      if (seq !== planSeq) return;
+      const allowed = tasks.filter((s) => s.demand);
+      el("plans").replaceChildren(
+        ...allowed.map((s) => new Option(s.name, s.name)),
+      );
+      setText(
+        el("planNote"),
+        `可选 ${allowed.length} 项。仅选重复运行安全的启动或巡检任务，不选更新、清理任务。`,
+      );
+    })
+    .catch(() => {
+      if (seq === planSeq)
+        setText(
+          el("planNote"),
+          "无法读取计划任务。请核对 Windows 任务计划程序。",
+        );
+    });
+}
+input("auto").onchange = modeChanged;
+input("health").oninput = () => {
+  probeSeq++;
+  setText(el("probeResult"), "");
+};
+el("probe").onclick = async () => {
+  const seq = ++probeSeq,
+    raw = input("health").value.trim();
+  setText(el("probeResult"), "正在检查…");
+  try {
+    const result = await api.checkEndpoint(raw);
+    if (seq === probeSeq) setText(el("probeResult"), result);
+  } catch (e) {
+    if (seq === probeSeq) setText(el("probeResult"), String(e));
+  }
+};
 function modeChanged() {
   const mode = input("mode").value;
   el("stopField").hidden = mode !== "service";
   input("keep").disabled = mode !== "service";
   if (mode !== "service") input("keep").checked = false;
   const watch = mode === "watch";
+  el("fileRow").hidden = watch || !el("distros").hidden;
+  el("modeField").hidden = watch || !el("distros").hidden;
+  el("keepField").hidden = mode !== "service";
+  el("processSettings").hidden = watch;
+  el(watch ? "healthSlot" : "optionalHealth").append(el("healthRow"));
+  input("command").required = !watch;
   el("updates").hidden = watch;
+  wakeOptions();
   el("autoLabel").textContent = watch ? "离线自动唤醒" : "随 WinPilot 启动";
   input("health").required = watch;
   if (watch) {
-    el("syntax").textContent = "唤醒用的 Windows 计划任务名称（不是命令行）";
+    el("hint").textContent =
+      "每 10 秒检查一次。只监测不需要启动命令；自动唤醒需先选计划任务。";
+    if (!input("auto").checked) return;
     el("hint").textContent =
       "每 10 秒检查，连续失败 3 次且端口空闲才请求唤醒。不会停止外部服务或修改原计划。";
     return;
@@ -125,12 +187,16 @@ const distro = el<HTMLSelectElement>("distro");
 function applyDistro() {
   const name = distro.value;
   if (!name) return;
-  const wake = preset.value === "Ubuntu 唤醒";
+  const wake = input("wslKind").value === "once";
+  input("mode").value = wake ? "once" : "service";
+  input("keep").checked = !wake;
+  modeChanged();
   input("name").value = name + (wake ? " 唤醒" : " 保活");
   input("command").value =
     `wsl.exe -d "${name}" --exec ${wake ? "/bin/true" : "sleep infinity"}`;
 }
 distro.onchange = applyDistro;
+input("wslKind").onchange = applyDistro;
 api
   .distros()
   .then((names) => {
@@ -145,7 +211,7 @@ function applyPreset() {
   el("distros").hidden = !name.startsWith("Ubuntu ");
   fill({
     ...templates[name],
-    name: preset.selectedIndex ? name : "",
+    name: preset.selectedIndex && name !== "监测已有服务" ? name : "",
     dir: name === "Local LLM" ? llm : "",
   });
   if (name === "Local LLM" && !llm)
@@ -154,25 +220,95 @@ function applyPreset() {
 function edit(t?: Task, template = "自定义命令") {
   editing = t?.id ?? "";
   el("heading").textContent = editing ? "编辑任务" : "添加任务";
-  el("presets").hidden = !!t;
+  planSeq++;
+  probeSeq++;
+  el("plans").replaceChildren();
+  setText(el("probeResult"), "");
+  input("plan").value = t?.mode === "watch" ? t.command : "";
+  const wsl = !t && template.startsWith("Ubuntu ");
+  el("wslMode").hidden = !wsl;
+  distro.required = wsl;
+  input("wslKind").value = template === "Ubuntu 保活" ? "service" : "once";
+  el("backNew").hidden = !!t;
+  el<HTMLDetailsElement>("advanced").open = false;
+  el("sourceName").textContent = t ? "已保存的启动设置" : template;
+  el(
+    t || template !== "自定义命令" ? "processSettings" : "commandSlot",
+  ).prepend(el("cmdField"));
   preset.value = template;
   distro.value = "Ubuntu";
   if (t) {
     el("distros").hidden = true;
     fill(t);
   } else applyPreset();
+  if (wsl) {
+    if (!distro.value) distro.value = distro.options[0]?.value || "";
+    applyDistro();
+  }
+  if (!t && template === "Local LLM" && !llm)
+    el<HTMLDetailsElement>("advanced").open = true;
+  if (!t)
+    el("heading").textContent =
+      template === "自定义命令"
+        ? "运行脚本或命令"
+        : wsl
+          ? "启动 WSL"
+          : template;
   editor.showModal();
+  editor.scrollTop = 0;
+  el("form").scrollTop = 0;
   input("name").focus();
 }
 for (const name of Object.keys(templates)) {
   preset.add(new Option(name, name));
   el("templates").append(button(name, () => edit(undefined, name)));
+  if (
+    !["自定义命令", "监测已有服务"].includes(name) &&
+    !name.startsWith("Ubuntu ")
+  )
+    el("shortcuts").append(button(name, () => openTemplate(name)));
 }
-preset.onchange = () => {
-  applyPreset();
-  if (!el("distros").hidden) applyDistro();
+const chooser = el<HTMLDialogElement>("newTask");
+function create() {
+  chooser.showModal();
+}
+function openTemplate(name: string) {
+  chooser.close();
+  edit(undefined, name);
+}
+el("add").onclick = create;
+el("backNew").onclick = () => {
+  editor.close();
+  create();
 };
-el("add").onclick = () => edit();
+el("dismissNew").onclick = () => chooser.close();
+el("fromPlan").onclick = () => {
+  chooser.close();
+  el("scan").click();
+};
+el("fromWatch").onclick = () => openTemplate("监测已有服务");
+el("fromWSL").onclick = () => openTemplate("Ubuntu 唤醒");
+el("fromScript").onclick = () => openTemplate("自定义命令");
+el("fromApp").onclick = async () => {
+  try {
+    const file = await api.pick(false);
+    if (file && chooser.open) {
+      chooser.close();
+      useFile(file);
+    }
+  } catch (e) {
+    notify(e);
+  }
+};
+events.taskFiles.on((paths) => {
+  if (document.querySelector("dialog[open]:not(#newTask)")) return;
+  if (paths.length !== 1 || !paths[0] || !isProgram(paths[0])) {
+    notify("请拖入一个 EXE、BAT、CMD 或 PS1 文件");
+    return;
+  }
+  chooser.close();
+  useFile(paths[0]);
+});
 const scheduler = el<HTMLDialogElement>("scheduler");
 el("closeScan").onclick = () => scheduler.close();
 el("scan").onclick = async () => {
@@ -248,7 +384,7 @@ el("form").onsubmit = async (event) => {
   const task: Task = {
     id: editing,
     name: str("name"),
-    command: str("command"),
+    command: str("mode") === "watch" ? str("plan") : str("command"),
     dir: str("dir"),
     mode: str("mode"),
     delay: Number(str("delay")),
@@ -262,15 +398,80 @@ el("form").onsubmit = async (event) => {
     stop: str("mode") === "service" ? str("stop") : "",
     last: "",
   };
+  if (
+    rows.some(
+      ({ task: r }) =>
+        r.id !== task.id && r.name.toLowerCase() === task.name.toLowerCase(),
+    )
+  ) {
+    setText(el("error"), "已有同名任务，请换一个名称。");
+    input("name").focus();
+    return;
+  }
+  const form = el<HTMLFormElement>("form");
+  const snapshot = () =>
+    Array.from(form.elements).map((n) =>
+      n instanceof HTMLInputElement && n.type === "checkbox"
+        ? n.checked
+        : (n as HTMLInputElement).value,
+    );
+  const before = JSON.stringify(snapshot());
+  const current = () =>
+    editor.open && task.id === editing && before === JSON.stringify(snapshot());
   input("save").disabled = true;
   try {
+    if (
+      task.mode === "watch" &&
+      task.command &&
+      (task.auto ||
+        !editing ||
+        rows.find((r) => r.task.id === editing)?.task.command !== task.command)
+    ) {
+      const choices = await api.schedules();
+      if (
+        !choices.some(
+          (s) =>
+            s.demand && s.name.toLowerCase() === task.command.toLowerCase(),
+        )
+      )
+        throw Error(
+          "请选择当前用户已启用、允许按需执行且忽略重复实例的计划任务。",
+        );
+    }
+    if (!current()) return;
+    const duplicate = rows.find(
+      ({ task: r }) =>
+        r.id !== task.id &&
+        ((task.command &&
+          task.command.toLowerCase() === r.command.toLowerCase()) ||
+          (task.health && task.health === r.health)),
+    );
+    if (
+      duplicate &&
+      !(await ask(
+        "可能重复管理同一服务",
+        `「${duplicate.task.name}」有相同启动动作或检查地址。仍要保存吗？`,
+      ))
+    )
+      return;
+    if (!current()) return;
     await api.save(task);
+    if (!current()) {
+      await refresh();
+      return;
+    }
     editor.close();
     showPage("tasks");
-    notify("已保存，下次启动 WinPilot 时应用自启设置");
+    notify(
+      task.mode === "watch"
+        ? "已保存，开始监测"
+        : task.auto
+          ? "已保存，下次启动 WinPilot 时自动运行"
+          : "已保存，尚未启动",
+    );
     await refresh();
   } catch (e) {
-    el("error").textContent = String(e);
+    if (current()) el("error").textContent = String(e);
   } finally {
     input("save").disabled = false;
   }
@@ -285,7 +486,7 @@ async function action(t: Task, a: string) {
     a === "update" &&
     !(await ask(
       "立即执行更新？",
-      `将先停止运行中的任务，超时强制结束。命令：${t.update}`,
+      `将先停止运行中的任务，超时强制结束。请确认已核对更新设置。`,
     ))
   )
     return;
@@ -340,7 +541,15 @@ function draw() {
     };
     const nameCell = text(
       t.name,
-      t.mode === "native" ? (t.command.split('"')[1] ?? "原生 EXE") : t.command,
+      watch
+        ? t.command
+        : t.mode === "native"
+          ? "应用程序"
+          : t.mode === "once"
+            ? "一次性命令"
+            : t.mode === "terminal"
+              ? "交互终端"
+              : "后台服务",
     );
     const metric = nameCell.querySelector("small")!;
     const command = metric.textContent || "";
@@ -420,7 +629,7 @@ function draw() {
     if (watch)
       actions.append(
         button("检查", () => action(t, "check"), !t.health),
-        button("唤醒", () => action(t, "wake"), !t.health),
+        button("唤醒", () => action(t, "wake"), !t.health || !t.command),
         button("日志", () => {
           selected = t.id;
           refresh();
@@ -450,7 +659,7 @@ function draw() {
       opt.disabled = disabled;
       menu.add(opt);
     }
-    if (watch && t.health)
+    if (watch && t.health && t.command)
       menu.add(
         new Option(
           t.auto ? "暂停自动唤醒" : "启用自动唤醒",
@@ -540,7 +749,16 @@ input("follow").onchange = () => {
 input("search").oninput = draw;
 let wslBusy = false,
   wslKey = "";
-initCenter({ ask, notify, edit, action, refresh, draw, loadWSL, button });
+initCenter({
+  ask,
+  notify,
+  edit: (t) => (t ? edit(t) : create()),
+  action,
+  refresh,
+  draw,
+  loadWSL,
+  button,
+});
 el("reloadWSL").onclick = () => loadWSL();
 async function loadWSL(name = "", action = "") {
   if (wslBusy) return;
@@ -637,19 +855,39 @@ async function startup(change: boolean) {
     box.disabled = false;
   }
 }
+function isProgram(path: string) {
+  return /\.(exe|ps1|bat|cmd)$/i.test(path) && !/[\r\n"%]/.test(path);
+}
+function useFile(path: string) {
+  if (!isProgram(path)) {
+    notify("请选择路径不含百分号的 EXE、BAT、CMD 或 PS1 文件");
+    return;
+  }
+  if (!editor.open) edit();
+  const exe = /\.exe$/i.test(path),
+    cut = path.lastIndexOf("\\"),
+    file = path.slice(cut + 1);
+  el("heading").textContent = editing
+    ? "编辑任务"
+    : exe
+      ? "打开应用"
+      : "运行脚本";
+  input("command").value =
+    (/\.ps1$/i.test(path) ? "powershell.exe -NoProfile -File " : "") +
+    '"' +
+    path +
+    '"';
+  input("dir").value = path.slice(0, cut + 1);
+  if (!input("name").value) input("name").value = file.replace(/\.[^.]+$/, "");
+  input("mode").value = exe ? "native" : "once";
+  el("sourceName").textContent = file;
+  el("processSettings").prepend(el("cmdField"));
+  modeChanged();
+}
 el("choose").onclick = async () => {
   try {
     const path = await api.pick(false);
-    if (!path) return;
-    input("command").value =
-      (/\.ps1$/i.test(path) ? "powershell.exe -NoProfile -File " : "") +
-      '"' +
-      path +
-      '"';
-    const cut = path.lastIndexOf("\\");
-    input("dir").value = path.slice(0, cut + 1);
-    if (!input("name").value)
-      input("name").value = path.slice(cut + 1).replace(/\.[^.]+$/, "");
+    if (path && editor.open) useFile(path);
   } catch (e) {
     el("error").textContent = String(e);
   }

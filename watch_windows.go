@@ -21,6 +21,7 @@ type watchState struct {
 }
 
 func healthy(result string) bool { return result == "HTTP 正常" || result == "端口在线" }
+func hasWake(t Task) bool        { return strings.Trim(strings.TrimSpace(t.Command), `\`) != "" }
 func scheduleWake(name string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
@@ -29,6 +30,9 @@ func scheduleWake(name string) error {
 	return cmd.Run()
 }
 func (m *Manager) watchAction(e *entry, action string) error {
+	if (action == "wake" || action == "resume") && !hasWake(e.Task) {
+		return errors.New("仅监测任务，请先选择唤醒计划")
+	}
 	switch action {
 	case "pause", "resume":
 		if action == "resume" && e.Task.Health == "" {
@@ -108,6 +112,9 @@ func (m *Manager) checkWatch(e *entry, action string) {
 		w.failures++
 		e.State = "离线"
 		if !manual && (!e.Task.Auto || w.failures < 3) {
+			return
+		}
+		if !hasWake(e.Task) {
 			return
 		}
 		if now.Before(w.after) && (!manual || w.attempts > 0) {

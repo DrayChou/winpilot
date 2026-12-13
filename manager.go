@@ -34,14 +34,16 @@ type Task struct {
 	Last     string `json:"last"`
 }
 type Row struct {
-	Usage  string `json:"usage"`
-	Task   Task   `json:"task"`
-	Health string `json:"health"`
-	State  string `json:"state"`
-	PID    int    `json:"pid"`
-	Result string `json:"result"`
+	Checked string `json:"checked"`
+	Usage   string `json:"usage"`
+	Task    Task   `json:"task"`
+	Health  string `json:"health"`
+	State   string `json:"state"`
+	PID     int    `json:"pid"`
+	Result  string `json:"result"`
 }
 type entry struct {
+	watch    watchState
 	stats    sample
 	helper   *process
 	deadline *time.Timer
@@ -54,6 +56,7 @@ type entry struct {
 	restore                  bool
 }
 type Manager struct {
+	wake         func(string) error
 	editorMu     sync.Mutex
 	cpu          cpuSample
 	policy       Policy
@@ -82,7 +85,10 @@ func validate(t Task) error {
 	if _, _, err := commandLine(t.Command, t.Mode); err != nil {
 		return err
 	}
-	if !slices.Contains([]string{"service", "terminal", "once", "native"}, t.Mode) || t.Delay < 0 || t.Delay > 86400 || t.Keep && t.Mode != "service" {
+	if t.Mode == "watch" && (t.Auto && t.Health == "" || t.Daily != "" || t.Update != "" || t.Stop != "" || strings.ContainsAny(t.Command, `"/*?`)) {
+		return errors.New("请填写 Windows 任务名称和本机健康检查地址，不配置更新或停止命令")
+	}
+	if !slices.Contains([]string{"service", "terminal", "once", "native", "watch"}, t.Mode) || t.Delay < 0 || t.Delay > 86400 || t.Keep && t.Mode != "service" {
 		return errors.New("无效的运行方式、延迟或保活设置")
 	}
 	if t.Dir != "" && !filepath.IsAbs(t.Dir) {
@@ -121,7 +127,9 @@ func load(root string) (*Manager, error) {
 		}
 		e := &entry{Row: Row{Task: t, State: "已停止"}}
 		m.entries = append(m.entries, e)
-		if t.Auto {
+		if t.Mode == "watch" {
+			e.resetWatch()
+		} else if t.Auto {
 			e.State = "等待启动"
 			e.next = time.Now().Add(time.Duration(t.Delay) * time.Second)
 		}
@@ -179,7 +187,11 @@ func (m *Manager) Save(t Task) error {
 	if t.ID == "" {
 		t.ID = rand.Text()
 		t.Last = ""
-		m.entries = append(m.entries, &entry{Row: Row{Task: t, State: "已停止"}})
+		added := &entry{Row: Row{Task: t, State: "已停止"}}
+		if t.Mode == "watch" {
+			added.resetWatch()
+		}
+		m.entries = append(m.entries, added)
 		if err := m.persist(); err != nil {
 			m.entries = m.entries[:len(m.entries)-1]
 			return err
@@ -190,8 +202,8 @@ func (m *Manager) Save(t Task) error {
 	if e == nil {
 		return errors.New("任务不存在")
 	}
-	if e.proc != nil {
-		return errors.New("请先停止任务再编辑")
+	if e.proc != nil || e.watch.checking {
+		return errors.New("请先停止任务或等待检查完成再编辑")
 	}
 	old := e.Task
 	t.Last = old.Last
@@ -204,7 +216,19 @@ func (m *Manager) Save(t Task) error {
 	e.Health = ""
 	e.nextProbe = time.Time{}
 	e.State = "已停止"
+	e.Checked = ""
+	e.Result = ""
+	if t.Mode == "watch" {
+		e.resetWatch()
+	}
 	return nil
+}
+func (e *entry) resetWatch() {
+	e.watch = watchState{after: time.Now().Add(time.Duration(e.Task.Delay) * time.Second)}
+	e.State = "待检查"
+	if e.Task.Health == "" {
+		e.State = "待配置"
+	}
 }
 func (m *Manager) path(e *entry) string { return filepath.Join(m.root, e.Task.ID+".log") }
 func (m *Manager) note(e *entry, s string) {
@@ -245,9 +269,12 @@ func (m *Manager) Action(id, action string) error {
 	if e.pending != "" || e.State == "更新中" {
 		return errors.New("操作进行中")
 	}
+	if e.Task.Mode == "watch" && action != "delete" {
+		return m.watchAction(e, action)
+	}
 	switch action {
 	case "delete":
-		if e.proc != nil {
+		if e.proc != nil || e.watch.checking {
 			return errors.New("请先停止任务")
 		}
 		old := m.entries
@@ -418,6 +445,12 @@ func (m *Manager) tick(now time.Time) {
 	ordered := slices.Clone(m.entries)
 	slices.SortStableFunc(ordered, func(a, b *entry) int { return a.Task.Priority - b.Task.Priority })
 	for _, e := range ordered {
+		if e.Task.Mode == "watch" {
+			if !now.Before(e.nextProbe) {
+				m.checkWatch(e, "auto")
+			}
+			continue
+		}
 		m.inspect(e, now)
 		if !e.next.IsZero() && !now.Before(e.next) {
 			m.run(e, false)

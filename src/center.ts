@@ -123,18 +123,36 @@ export function renderCenter(data: Row[]) {
     const t = r.task;
     const state = document.createElement("span");
     state.textContent = r.state;
-    state.className = r.pid
-      ? "running"
-      : /异常|失败|占用/.test(r.state)
-        ? "failed"
-        : "";
+    state.className =
+      r.pid || r.state === "在线"
+        ? "running"
+        : /异常|失败|占用|离线|重试暂停/.test(r.state)
+          ? "failed"
+          : "";
     line(
       summary,
       t.name,
-      [group(t), t.auto ? "自动启动" : "手动启动", r.health]
+      [
+        group(t),
+        t.mode === "watch"
+          ? t.auto
+            ? "自动唤醒"
+            : "仅监测"
+          : t.auto
+            ? "自动启动"
+            : "手动启动",
+        r.health,
+        r.checked,
+      ]
         .filter(Boolean)
         .join(" · "),
       state,
+      ...(t.mode === "watch"
+        ? [
+            hooks.button("检查", () => hooks.action(t, "check")),
+            hooks.button("唤醒", () => hooks.action(t, "wake")),
+          ]
+        : []),
       hooks.button("日志", () => inspectTask(t.id)),
     );
     if (t.update)

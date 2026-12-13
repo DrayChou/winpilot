@@ -97,6 +97,16 @@ function modeChanged() {
   el("stopField").hidden = mode !== "service";
   input("keep").disabled = mode !== "service";
   if (mode !== "service") input("keep").checked = false;
+  const watch = mode === "watch";
+  el("updates").hidden = watch;
+  el("autoLabel").textContent = watch ? "离线自动唤醒" : "随 WinPilot 启动";
+  input("health").required = watch;
+  if (watch) {
+    el("syntax").textContent = "唤醒用的 Windows 计划任务名称（不是命令行）";
+    el("hint").textContent =
+      "每 10 秒检查，连续失败 3 次且端口空闲才请求唤醒。不会停止外部服务或修改原计划。";
+    return;
+  }
   el("syntax").textContent =
     mode === "native"
       ? "启动命令 · 双引号 EXE 绝对路径和原始参数"
@@ -242,8 +252,8 @@ el("form").onsubmit = async (event) => {
     delay: Number(str("delay")),
     keep: input("keep").checked,
     auto: input("auto").checked,
-    update: str("update"),
-    daily: str("daily"),
+    update: str("mode") === "watch" ? "" : str("update"),
+    daily: str("mode") === "watch" ? "" : str("daily"),
     health: str("health"),
     group: str("group"),
     priority: Number(str("priority")),
@@ -279,6 +289,8 @@ async function action(t: Task, a: string) {
     return;
   try {
     await api.action(t.id, a);
+    if (a === "wake" || a === "check")
+      notify(a === "wake" ? "正在核验，已在线则跳过唤醒" : "正在检查服务");
     if (a !== "delete") selected = t.id;
     await refresh();
   } catch (e) {
@@ -302,10 +314,10 @@ function draw() {
   signature = key;
   renderCenter(rows);
   el("counts").textContent =
-    `${rows.filter((r) => r.pid).length} 运行中 / ${rows.length} 项`;
+    `${rows.filter((r) => r.pid || r.state === "在线").length} 运行中 / ${rows.length} 项`;
   list.replaceChildren();
   el("empty").hidden = !!rows.length;
-  for (const { task: t, state, pid, result, health, usage } of rows) {
+  for (const { task: t, state, pid, result, health, usage, checked } of rows) {
     if (!visibleTask(t)) continue;
     const row = document.createElement("article");
     if (t.id === selected) row.className = "active";
@@ -328,7 +340,11 @@ function draw() {
     metric.id = "usage-" + t.id;
     metric.textContent = usage;
     nameCell.append(metric);
+    const watch = t.mode === "watch";
+    if (watch)
+      metric.textContent = checked ? "检查于 " + checked : "等待首次检查";
     const external =
+      !watch &&
       !pid &&
       !state.startsWith("等待") &&
       (health === "端口在线" ||
@@ -348,35 +364,53 @@ function draw() {
               ""),
     );
     status.className =
-      state.match(/异常|失败|占用/) ||
+      state.match(/异常|失败|占用|离线|重试暂停/) ||
       (pid && health && !["端口在线", "HTTP 正常"].includes(health))
         ? "bad"
-        : pid
+        : pid || state === "在线"
           ? "up"
           : "";
     text(
-      t.auto ? `自启${t.delay ? " +" + t.delay + "s" : ""}` : "手动启动",
-      [t.keep ? "保活" : "", t.daily ? `${t.daily} 更新` : ""]
-        .filter(Boolean)
-        .join(" · ") || "无定时更新",
+      watch
+        ? t.auto
+          ? "自动唤醒"
+          : "仅监测"
+        : t.auto
+          ? `自启${t.delay ? " +" + t.delay + "s" : ""}`
+          : "手动启动",
+      watch
+        ? "每 10 秒"
+        : [t.keep ? "保活" : "", t.daily ? `${t.daily} 更新` : ""]
+            .filter(Boolean)
+            .join(" · ") || "无定时更新",
     );
     const actions = document.createElement("div");
     actions.className = "buttons";
     row.append(actions);
     const busy = ["停止中", "更新中"].includes(state),
-      active = !!pid || state.startsWith("等待");
-    actions.append(
-      button(
-        active ? "停止" : "启动",
-        () => action(t, active ? "stop" : "start"),
-        busy,
-      ),
-      button("重启", () => action(t, "restart"), !pid || busy),
-      button("日志", () => {
-        selected = t.id;
-        refresh();
-      }),
-    );
+      active = !!pid || (!watch && state.startsWith("等待"));
+    if (watch)
+      actions.append(
+        button("检查", () => action(t, "check")),
+        button("唤醒", () => action(t, "wake")),
+        button("日志", () => {
+          selected = t.id;
+          refresh();
+        }),
+      );
+    else
+      actions.append(
+        button(
+          active ? "停止" : "启动",
+          () => action(t, active ? "stop" : "start"),
+          busy,
+        ),
+        button("重启", () => action(t, "restart"), !pid || busy),
+        button("日志", () => {
+          selected = t.id;
+          refresh();
+        }),
+      );
     const menu = document.createElement("select");
     menu.setAttribute("aria-label", `${t.name} 更多操作`);
     for (const [v, label, disabled] of [
@@ -392,6 +426,13 @@ function draw() {
       opt.disabled = disabled;
       menu.add(opt);
     }
+    if (watch)
+      menu.add(
+        new Option(
+          t.auto ? "暂停自动唤醒" : "启用自动唤醒",
+          t.auto ? "pause" : "resume",
+        ),
+      );
     menu.onchange = () => {
       const a = menu.value;
       menu.selectedIndex = 0;

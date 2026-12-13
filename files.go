@@ -75,7 +75,11 @@ func (m *Manager) ImportTasks() (int, error) {
 		t.Health = ""
 		t.Daily = ""
 		t.Last = ""
-		added = append(added, &entry{Row: Row{Task: t, State: "已停止"}})
+		item := &entry{Row: Row{Task: t, State: "已停止"}}
+		if t.Mode == "watch" {
+			item.resetWatch()
+		}
+		added = append(added, item)
 	}
 	if len(added) == 0 {
 		return 0, errors.New("没有可导入的新任务，同名项已跳过")

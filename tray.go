@@ -12,7 +12,7 @@ func (m *Manager) trayMenu(show func(), previous string) (*mygo.Menu, string) {
 	var key strings.Builder
 	key.WriteString("tasks:")
 	for _, r := range rows {
-		fmt.Fprintf(&key, "%q%q%q%d", r.Task.ID, r.Task.Name, r.State, r.PID)
+		fmt.Fprintf(&key, "%q%q%q%d", r.Task.ID, r.Task.Name, fmt.Sprint(r.State, r.Task.Auto), r.PID)
 	}
 	if key.String() == previous {
 		return nil, previous
@@ -27,7 +27,14 @@ func (m *Manager) trayMenu(show func(), previous string) (*mygo.Menu, string) {
 			}}
 		}
 		options := []*mygo.MenuItem{item("启动", "start")}
-		if r.PID != 0 {
+		if r.Task.Mode == "watch" {
+			options = []*mygo.MenuItem{item("立即检查", "check"), item("唤醒", "wake")}
+			if r.Task.Auto {
+				options = append(options, item("暂停自动唤醒", "pause"))
+			} else {
+				options = append(options, item("启用自动唤醒", "resume"))
+			}
+		} else if r.PID != 0 {
 			options = []*mygo.MenuItem{item("停止", "stop"), item("重启", "restart")}
 		} else if strings.HasPrefix(r.State, "等待") {
 			options = append(options, item("取消等待", "stop"))

@@ -47,6 +47,7 @@ export interface Policy {
 }
 
 export interface Row {
+  checked: string;
   usage: string;
   task: Task;
   health: string;

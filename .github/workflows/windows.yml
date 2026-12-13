@@ -1,0 +1,62 @@
+name: Windows build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: go mod download
+      - run: bun run generate
+      - run: git diff --exit-code -- src/mygo.ts
+      - run: go vet ./...
+      - run: go test ./...
+      - run: bun run build
+      - name: Test desktop UI in Edge
+        shell: pwsh
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP/ui" --ignore-scripts --no-audit --no-fund playwright-core@1.58.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PLAYWRIGHT_CORE = "$env:RUNNER_TEMP/ui/node_modules/playwright-core"
+          node tests/refresh.cjs
+      - name: Package Windows binaries
+        run: ./scripts/package.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+      - name: Publish new version without replacing existing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --repo "$GITHUB_REPOSITORY" --title "WinPilot $GITHUB_REF_NAME" --notes-file NOTES.md *.exe *.zip SHA256SUMS.txt

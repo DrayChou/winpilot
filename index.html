@@ -31,7 +31,7 @@
       <button id="updatesTab">软件更新</button>
       <button id="powerTab">电源管理</button>
       <button id="logsTab">运行日志</button>
-      <small>WinPilot · 0.6.1</small>
+      <small>WinPilot · 0.6.2</small>
     </nav>
     <main id="homePage">
       <div class="tools">
@@ -50,11 +50,15 @@
       </section>
       <div class="tools">
         <h2>服务状态</h2>
+        <button id="goConfigs">查看服务配置</button>
         <button id="manage">管理任务</button>
+      </div>
+      <div id="serviceHead" hidden>
+        <span>服务 / 策略</span><span>状态</span><span>健康检查</span
+        ><span>检查时间</span><span>操作</span>
       </div>
       <div id="summary" class="ledger"></div>
       <p id="policyLine"></p>
-      <button id="goConfigs">查看服务配置</button>
     </main>
     <main id="configsPage" hidden>
       <section class="tools">
@@ -141,7 +145,7 @@
     </main>
     <main id="tasksPage" hidden>
       <section class="tools">
-        <h1>启动任务</h1>
+        <h1>服务管理</h1>
         <button id="scan">计划任务</button>
         <button id="import">导入</button><button id="export">导出</button>
         <input

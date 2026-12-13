@@ -8,6 +8,8 @@ import {
   visibleTask,
   groupName,
   showPage,
+  setText,
+  writeLog,
 } from "./center";
 import { Manager as api, type Task, type Row } from "./mygo";
 const el = <T extends HTMLElement = HTMLElement>(id: string) =>
@@ -297,35 +299,39 @@ async function action(t: Task, a: string) {
     notify(e);
   }
 }
+// Rebuild controls only when the task definitions or visible set change.
+const taskViews = new Map<string, (r: Row) => void>();
 function draw() {
-  const q = input("search").value.toLowerCase(),
-    list = el("list");
-  for (const r of rows) {
-    const node = document.getElementById("usage-" + r.task.id);
-    if (node) node.textContent = r.usage;
-  }
-  const key = JSON.stringify([
-    rows.map((r) => ({ ...r, usage: "" })),
-    selected,
-    input("groupFilter").value,
-    q,
-  ]);
-  if (key === signature) return;
-  signature = key;
+  const list = el("list");
   renderCenter(rows);
-  el("counts").textContent =
-    `${rows.filter((r) => r.pid || r.state === "在线").length} 运行中 / ${rows.length} 项`;
+  setText(
+    el("counts"),
+    `${rows.filter((r) => r.pid || r.state === "在线").length} 运行中 / ${rows.length} 项`,
+  );
+  const key = JSON.stringify([
+    rows.map((r) => r.task),
+    input("groupFilter").value,
+    input("search").value,
+  ]);
+  if (key === signature) {
+    for (const r of rows) taskViews.get(r.task.id)?.(r);
+    return;
+  }
+  signature = key;
+  taskViews.clear();
   list.replaceChildren();
   el("empty").hidden = !!rows.length;
-  for (const { task: t, state, pid, result, health, usage, checked } of rows) {
+  for (const record of rows) {
+    const t = record.task;
     if (!visibleTask(t)) continue;
     const row = document.createElement("article");
-    if (t.id === selected) row.className = "active";
+    const watch = t.mode === "watch";
     const text = (title: string, desc: string) => {
       const cell = document.createElement("div"),
         b = document.createElement("b"),
         s = document.createElement("small");
       b.textContent = title;
+      b.title = title;
       s.textContent = desc;
       s.title = desc;
       cell.append(b, s);
@@ -336,40 +342,61 @@ function draw() {
       t.name,
       t.mode === "native" ? (t.command.split('"')[1] ?? "原生 EXE") : t.command,
     );
-    const metric = document.createElement("small");
-    metric.id = "usage-" + t.id;
-    metric.textContent = usage;
-    nameCell.append(metric);
-    const watch = t.mode === "watch";
-    if (watch)
-      metric.textContent = checked ? "检查于 " + checked : "等待首次检查";
-    const external =
-      !watch &&
-      !pid &&
-      !state.startsWith("等待") &&
-      (health === "端口在线" ||
-        (health.startsWith("HTTP ") && health !== "HTTP 无响应"));
-    const status = text(
-      external ? "外部监听" : state,
-      pid
-        ? [`PID ${pid}`, health].filter(Boolean).join(" · ")
-        : health ||
-            result ||
-            ({
-              service: "后台服务",
-              once: "一次性",
-              native: "原生 EXE",
-              terminal: "交互终端",
-            }[t.mode] ??
-              ""),
-    );
-    status.className =
-      state.match(/异常|失败|占用|离线|重试暂停/) ||
-      (pid && health && !["端口在线", "HTTP 正常"].includes(health))
-        ? "bad"
-        : pid || state === "在线"
-          ? "up"
-          : "";
+    const metric = nameCell.querySelector("small")!;
+    const command = metric.textContent || "";
+    const status = text("", "");
+    const statusTitle = status.querySelector("b")!,
+      info = status.querySelector("small")!;
+    const updateStatus = ({
+      state,
+      pid,
+      health,
+      result,
+      checked,
+      usage,
+    }: Row) => {
+      setText(
+        metric,
+        watch
+          ? checked
+            ? "检查于 " + checked
+            : t.health
+              ? "等待首次检查"
+              : "请编辑健康检查地址"
+          : usage || command,
+      );
+      const external =
+        !watch &&
+        !pid &&
+        !state.startsWith("等待") &&
+        (health === "端口在线" ||
+          (health.startsWith("HTTP ") && health !== "HTTP 无响应"));
+      setText(statusTitle, external ? "外部监听" : state);
+      setText(
+        info,
+        pid
+          ? [`PID ${pid}`, health].filter(Boolean).join(" · ")
+          : health ||
+              result ||
+              ({
+                service: "后台服务",
+                once: "一次性",
+                native: "原生 EXE",
+                terminal: "交互终端",
+              }[t.mode] ??
+                ""),
+      );
+      info.title = [
+        ...new Set([info.textContent, result].filter(Boolean)),
+      ].join(" · ");
+      status.className =
+        state.match(/异常|失败|占用|离线|重试暂停/) ||
+        (pid && health && !["端口在线", "HTTP 正常"].includes(health))
+          ? "bad"
+          : pid || state === "在线"
+            ? "up"
+            : "";
+    };
     text(
       watch
         ? t.auto
@@ -387,12 +414,13 @@ function draw() {
     const actions = document.createElement("div");
     actions.className = "buttons";
     row.append(actions);
-    const busy = ["停止中", "更新中"].includes(state),
-      active = !!pid || (!watch && state.startsWith("等待"));
+    let active = false;
+    const toggle = button("启动", () => action(t, active ? "stop" : "start"));
+    const restart = button("重启", () => action(t, "restart"));
     if (watch)
       actions.append(
-        button("检查", () => action(t, "check")),
-        button("唤醒", () => action(t, "wake")),
+        button("检查", () => action(t, "check"), !t.health),
+        button("唤醒", () => action(t, "wake"), !t.health),
         button("日志", () => {
           selected = t.id;
           refresh();
@@ -400,12 +428,8 @@ function draw() {
       );
     else
       actions.append(
-        button(
-          active ? "停止" : "启动",
-          () => action(t, active ? "stop" : "start"),
-          busy,
-        ),
-        button("重启", () => action(t, "restart"), !pid || busy),
+        toggle,
+        restart,
         button("日志", () => {
           selected = t.id;
           refresh();
@@ -419,14 +443,14 @@ function draw() {
       ["configs", "关联配置", false],
       ["web", "打开本机网页", !t.health],
       ["copy", "复制", false],
-      ["update", "更新", busy || !t.update || (active && t.mode !== "service")],
+      ["update", "更新", !t.update],
       ["delete", "删除", active],
     ] as const) {
       const opt = new Option(label, v);
       opt.disabled = disabled;
       menu.add(opt);
     }
-    if (watch)
+    if (watch && t.health)
       menu.add(
         new Option(
           t.auto ? "暂停自动唤醒" : "启用自动唤醒",
@@ -443,6 +467,38 @@ function draw() {
         edit({ ...t, id: "", name: t.name + " 副本", auto: false, daily: "" });
       else if (a) action(t, a);
     };
+    const editOption = menu.querySelector<HTMLOptionElement>("[value=edit]")!,
+      deleteOption = menu.querySelector<HTMLOptionElement>("[value=delete]")!,
+      updateOption = menu.querySelector<HTMLOptionElement>("[value=update]")!;
+    let previous: Row | undefined;
+    const sync = (r: Row) => {
+      row.classList.toggle("active", selected === t.id);
+      if (
+        previous &&
+        previous.state === r.state &&
+        previous.pid === r.pid &&
+        previous.health === r.health &&
+        previous.usage === r.usage &&
+        previous.checked === r.checked &&
+        previous.result === r.result
+      )
+        return;
+      const controlsChanged =
+        previous?.state !== r.state || previous.pid !== r.pid;
+      previous = r;
+      updateStatus(r);
+      if (!controlsChanged) return;
+      const busy = ["停止中", "更新中"].includes(r.state);
+      active = !!r.pid || (!watch && r.state.startsWith("等待"));
+      setText(toggle, active ? "停止" : "启动");
+      toggle.disabled = busy;
+      restart.disabled = !r.pid || busy;
+      editOption.disabled = deleteOption.disabled = active;
+      updateOption.disabled =
+        busy || !t.update || (active && t.mode !== "service");
+    };
+    taskViews.set(t.id, sync);
+    sync(record);
     actions.append(menu);
     list.append(row);
   }
@@ -457,28 +513,33 @@ async function refresh() {
     rows = data;
     draw();
     refreshCenter();
+    if (el("tasksPage").hidden) return;
     const r = rows.find((r) => r.task.id === selected),
       out = el("output");
-    el("logname").textContent = r
-      ? `${r.task.name} · 运行日志 ${r.result}`
-      : "运行日志";
+    setText(
+      el("logname"),
+      r ? `${r.task.name} · 运行日志 ${r.result}` : "运行日志",
+    );
+    el("logname").title = el("logname").textContent || "";
     if (!r) {
-      out.textContent = "选择任务旁的「日志」查看最近输出。";
+      setText(out, "选择任务旁的「日志」查看最近输出。");
       return;
     }
     const content = await api.log(selected);
-    if (id !== refreshID) return;
+    if (id !== refreshID || el("tasksPage").hidden) return;
     const text = content || "暂无输出";
-    if (out.textContent !== text) {
-      out.textContent = text;
-      if (input("follow").checked) out.scrollTop = out.scrollHeight;
-    }
+    writeLog(out, text, selected, input("follow").checked);
   } catch (e) {
     notify(e);
   }
 }
+input("follow").onchange = () => {
+  if (input("follow").checked)
+    el("output").scrollTop = el("output").scrollHeight;
+};
 input("search").oninput = draw;
-let wslBusy = false;
+let wslBusy = false,
+  wslKey = "";
 initCenter({ ask, notify, edit, action, refresh, draw, loadWSL, button });
 el("reloadWSL").onclick = () => loadWSL();
 async function loadWSL(name = "", action = "") {
@@ -494,12 +555,19 @@ async function loadWSL(name = "", action = "") {
   wslBusy = true;
   const list = el("wslList"),
     message = el("wslMessage");
-  list.inert = true;
+  list.inert = !!action;
   input("reloadWSL").disabled = true;
-  message.textContent = action ? "正在执行操作…" : "正在读取发行版状态…";
+  if (action || !wslKey)
+    message.textContent = action ? "正在执行操作…" : "正在读取发行版状态…";
   try {
     if (action) await api.wslAction(name, action);
     const data = await api.wslList();
+    message.textContent = data.length
+      ? `${data.filter((d) => d.running).length} / ${data.length} 运行中 · ${new Date().toLocaleTimeString()} 更新`
+      : "没有找到已注册的 WSL 发行版";
+    const key = JSON.stringify(data);
+    if (key === wslKey) return;
+    wslKey = key;
     list.replaceChildren();
     for (const d of data) {
       const row = document.createElement("article"),
@@ -538,11 +606,9 @@ async function loadWSL(name = "", action = "") {
       row.append(title, state, buttons);
       list.append(row);
     }
-    message.textContent = data.length
-      ? `${data.filter((d) => d.running).length} / ${data.length} 运行中 · ${new Date().toLocaleTimeString()} 更新`
-      : "没有找到已注册的 WSL 发行版";
   } catch (e) {
     message.textContent = String(e);
+    wslKey = "";
     list.replaceChildren();
   } finally {
     list.inert = false;

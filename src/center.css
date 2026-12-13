@@ -66,7 +66,8 @@ footer {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 32px;
-  padding: 22px;
+  padding: 15px 18px;
+  margin-bottom: 18px;
 }
 .resources b {
   float: right;
@@ -75,8 +76,21 @@ progress {
   display: block;
   margin-top: 12px;
   width: 100%;
-  height: 9px;
-  accent-color: var(--accent);
+  height: 6px;
+  appearance: none;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+}
+progress::-webkit-progress-bar {
+  background: var(--border);
+}
+progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 4px;
+}
+#memoryBar::-webkit-progress-value {
+  background: var(--green);
 }
 .line {
   display: flex;
@@ -143,6 +157,106 @@ progress {
 #updateRows {
   line-height: 1.65;
 }
+html {
+  scrollbar-gutter: stable;
+}
+nav button[aria-pressed="true"] {
+  box-shadow: inset 3px 0 var(--accent);
+}
+#homePage h2 {
+  margin-right: auto;
+}
+#homePage h2 ~ button {
+  margin-left: 0;
+}
+#serviceHead,
+#summary .line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px minmax(100px, 0.46fr) 94px 158px;
+  padding: 0 16px;
+  gap: 10px;
+  align-items: center;
+}
+#serviceHead {
+  height: 36px;
+  color: var(--muted);
+  font-size: 12px;
+  background: color-mix(in srgb, var(--panel) 60%, var(--border));
+  border: 1px solid var(--border);
+  border-radius: 10px 10px 0 0;
+  margin-top: 12px;
+}
+#serviceHead span:last-child {
+  text-align: right;
+}
+#serviceHead:not([hidden]) + #summary {
+  border-top: 0;
+  border-radius: 0 0 10px 10px;
+  margin: 0 0 12px;
+}
+#summary .line {
+  height: 60px;
+  line-height: 1.45;
+}
+#summary .buttons {
+  justify-content: flex-end;
+}
+#summary .line > span:not(.health) {
+  font-weight: 600;
+}
+#summary .running:before,
+#summary .failed:before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  margin-right: 6px;
+  vertical-align: 2px;
+}
+#summary time,
+#summary .health {
+  color: var(--muted);
+  font-size: 12px;
+}
+#summary .line:hover,
+#list article:not(.active):hover {
+  background: color-mix(in srgb, var(--panel) 54%, var(--select));
+}
+#summary b,
+#summary small,
+#summary .health,
+#list b,
+#list small,
+#logname,
+#updateRows small,
+#machine {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#list article {
+  height: 68px;
+  padding-block: 0;
+}
+#list .buttons select {
+  width: 76px;
+}
+#logs .tools {
+  flex-wrap: nowrap;
+}
+#logs label {
+  flex: none;
+}
+#machine {
+  min-height: 20px;
+  margin: 6px 0 10px;
+}
+#policyLine {
+  font-size: 12px;
+}
 #powerState,
 #policyLine {
   color: var(--text);
@@ -159,7 +273,22 @@ progress {
     padding: 14px 7px;
   }
   #search {
-    width: 145px;
+    width: 130px;
+  }
+  #serviceHead,
+  #summary .line {
+    grid-template-columns: minmax(0, 1fr) 84px 98px 68px 126px;
+    gap: 6px;
+    padding-inline: 10px;
+  }
+  #summary .line {
+    height: 55px;
+  }
+  #tasksPage .tools {
+    gap: 6px;
+  }
+  #list .buttons select {
+    width: 65px;
   }
   #list article {
     grid-template-columns: minmax(110px, 1fr) 97px 96px auto;

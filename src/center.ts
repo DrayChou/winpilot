@@ -8,7 +8,25 @@ import {
 const el = (id: string) => document.getElementById(id)!;
 const input = (id: string) => el(id) as HTMLInputElement;
 const select = (id: string) => el(id) as HTMLSelectElement;
-const text = (id: string, s: string) => (el(id).textContent = s);
+export function setText(node: HTMLElement, value: string) {
+  if (node.textContent !== value) node.textContent = value;
+}
+const text = (id: string, s: string) => setText(el(id), s);
+export function writeLog(
+  view: HTMLElement,
+  body: string,
+  key: string,
+  follow?: boolean,
+) {
+  const changed = view.dataset.source !== key;
+  if (!changed && view.textContent === body) return;
+  const top = view.scrollTop,
+    atEnd = view.scrollHeight - view.clientHeight - top <= 3;
+  view.dataset.source = key;
+  setText(view, body);
+  view.scrollTop =
+    (follow ?? (changed || atEnd)) ? view.scrollHeight : changed ? 0 : top;
+}
 const sections = [
   "home",
   "tasks",
@@ -103,13 +121,25 @@ function inspectTask(id: string) {
   select("logTask").value = id;
   showPage("logs");
 }
+let definitions = "";
+const overviewRows = new Map<string, (r: Row) => void>();
 export function renderCenter(data: Row[]) {
   rows = data;
-  options(
-    "groupFilter",
-    rows.map((r) => group(r.task)),
-    "全部分组",
-  );
+  const key = JSON.stringify(rows.map((r) => r.task));
+  if (definitions !== key) {
+    options(
+      "groupFilter",
+      rows.map((r) => group(r.task)),
+      "全部分组",
+    );
+  }
+  syncBatchButtons();
+  if (definitions === key) {
+    for (const r of rows) overviewRows.get(r.task.id)?.(r);
+    return;
+  }
+  definitions = key;
+  overviewRows.clear();
   const log = select("logTask"),
     prev = log.value;
   log.replaceChildren();
@@ -122,58 +152,99 @@ export function renderCenter(data: Row[]) {
   for (const r of rows) {
     const t = r.task;
     const state = document.createElement("span");
-    state.textContent = r.state;
-    state.className =
-      r.pid || r.state === "在线"
-        ? "running"
-        : /异常|失败|占用|离线|重试暂停/.test(r.state)
-          ? "failed"
-          : "";
-    line(
+    const health = document.createElement("span"),
+      clock = document.createElement("time");
+    health.className = "health";
+    const actions = document.createElement("div");
+    actions.className = "buttons";
+    const mode =
+      t.mode === "watch"
+        ? t.auto
+          ? "自动唤醒"
+          : "仅监测"
+        : t.auto
+          ? "自动启动"
+          : "手动启动";
+    const summaryLine = line(
       summary,
       t.name,
-      [
-        group(t),
-        t.mode === "watch"
-          ? t.auto
-            ? "自动唤醒"
-            : "仅监测"
-          : t.auto
-            ? "自动启动"
-            : "手动启动",
-        r.health,
-        r.checked,
-      ]
-        .filter(Boolean)
-        .join(" · "),
+      [group(t), mode].join(" · "),
       state,
+      health,
+      clock,
+      actions,
+    );
+    summaryLine.querySelector("b")!.title = t.name;
+    actions.append(
       ...(t.mode === "watch"
         ? [
-            hooks.button("检查", () => hooks.action(t, "check")),
-            hooks.button("唤醒", () => hooks.action(t, "wake")),
+            hooks.button("检查", () => hooks.action(t, "check"), !t.health),
+            hooks.button("唤醒", () => hooks.action(t, "wake"), !t.health),
           ]
         : []),
       hooks.button("日志", () => inspectTask(t.id)),
     );
-    if (t.update)
-      line(
-        updates,
-        t.name,
-        [t.daily ? "每天 " + t.daily : "仅手动", r.state, r.result]
-          .filter(Boolean)
-          .join(" · "),
-        hooks.button("日志", () => inspectTask(t.id)),
-        hooks.button(
-          "立即更新",
-          () => hooks.action(t, "update"),
-          busy(r) || (!!r.pid && t.mode !== "service") || batching,
-        ),
+    const update = t.update
+      ? hooks.button("立即更新", () => hooks.action(t, "update"))
+      : null;
+    const detail = update
+      ? line(
+          updates,
+          t.name,
+          "",
+          hooks.button("日志", () => inspectTask(t.id)),
+          update,
+        ).querySelector("small")
+      : null;
+    let previous: Row | undefined,
+      lastBatch = false;
+    function sync(current: Row) {
+      setText(clock, current.checked || "");
+      if (
+        previous &&
+        previous.state === current.state &&
+        previous.pid === current.pid &&
+        previous.health === current.health &&
+        previous.result === current.result &&
+        lastBatch === batching
+      )
+        return;
+      previous = current;
+      lastBatch = batching;
+      setText(state, current.state);
+      state.className = /异常|失败|占用|离线|重试暂停/.test(current.state)
+        ? "failed"
+        : current.pid || current.state === "在线"
+          ? "running"
+          : "";
+      setText(
+        health,
+        current.health || (current.pid ? `PID ${current.pid}` : "未配置"),
       );
+      health.title = current.health || current.result;
+      if (update && detail) {
+        update.disabled =
+          busy(current) || (!!current.pid && t.mode !== "service") || batching;
+        setText(
+          detail,
+          [
+            t.daily ? "每天 " + t.daily : "仅手动",
+            current.state,
+            current.result,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        );
+        detail.title = detail.textContent || "";
+      }
+    }
+    overviewRows.set(t.id, sync);
+    sync(r);
   }
   if (!rows.length)
     summary.textContent = "暂无任务，添加一条启动命令即可开始。";
   if (!updates.childElementCount) updates.textContent = "还没有配置更新命令。";
-  input("batchUpdate").disabled = batching || !rows.some((r) => r.task.update);
+  el("serviceHead").hidden = !rows.length;
 }
 function showFiles() {
   const list = el("fileList"),
@@ -359,17 +430,14 @@ async function readLogs() {
     task = input("logTask").value,
     q = input("logQuery").value.toLowerCase();
   const raw = task ? await api.log(task) : "";
-  if (id !== logSeq) return;
+  if (id !== logSeq || page !== "logs") return;
   const body =
     raw
       .split("\n")
       .filter((s) => s.toLowerCase().includes(q))
       .join("\n") || "暂无匹配输出";
   const view = el("logView");
-  if (view.textContent !== body) {
-    view.textContent = body;
-    view.scrollTop = view.scrollHeight;
-  }
+  writeLog(view, body, JSON.stringify([task, q]));
 }
 export function refreshCenter() {
   overview().catch(hooks.notify);
@@ -389,24 +457,41 @@ export function showPage(name: string) {
   if (name === "wsl") hooks.loadWSL();
   if (name === "configs") scan();
   if (name === "power" && power) fillPower(power);
-  refreshCenter();
+  if (name === "tasks") void hooks.refresh();
+  else refreshCenter();
   window.scrollTo(0, 0);
 }
 function busy(r: Row) {
   return ["停止中", "更新中"].includes(r.state);
 }
+function eligible(r: Row, action: string) {
+  if (busy(r)) return false;
+  if (action === "update")
+    return !!r.task.update && (!r.pid || r.task.mode === "service");
+  return (
+    r.task.mode === "service" &&
+    visibleTask(r.task) &&
+    (action === "start" ? !r.pid && !r.state.startsWith("等待") : !!r.pid)
+  );
+}
+function syncBatchButtons() {
+  for (const action of ["start", "stop", "restart", "update"]) {
+    const button = input(
+      action === "update" ? "batchUpdate" : action + "Group",
+    );
+    const count = rows.filter((r) => eligible(r, action)).length;
+    button.disabled = batching || !count;
+    button.title = count
+      ? `可操作 ${count} 项`
+      : action === "update"
+        ? "没有可更新的任务"
+        : "仅适用于筛选范围内可操作的后台服务，不影响外部监测项";
+  }
+}
 async function batch(action: string) {
   if (batching) return;
   const targets = rows
-    .filter(
-      (r) =>
-        !busy(r) &&
-        (action === "update"
-          ? !!r.task.update && (!r.pid || r.task.mode === "service")
-          : visibleTask(r.task) &&
-            r.task.mode === "service" &&
-            (action === "start" ? !r.pid : !!r.pid)),
-    )
+    .filter((r) => eligible(r, action))
     .sort((a, b) => a.task.priority - b.task.priority);
   if (!targets.length) {
     hooks.notify("没有符合条件的任务");
@@ -436,7 +521,7 @@ async function batch(action: string) {
         if (
           !live ||
           live.pid !== r.pid ||
-          busy(live) ||
+          !eligible(live, action) ||
           JSON.stringify(live.task) !== JSON.stringify(r.task)
         )
           throw Error("任务已变化");

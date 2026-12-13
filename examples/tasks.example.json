@@ -1,0 +1,10 @@
+[
+  {
+    "name": "示例 · 输出时间",
+    "group": "示例",
+    "mode": "once",
+    "command": "echo %DATE% %TIME%",
+    "auto": false,
+    "keep": false
+  }
+]

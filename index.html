@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ws://localhost:5173; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>WinPilot</title>
+  </head>
+  <body>
+    <header>
+      <img src="/resources/icon.png" width="32" alt="" /><strong
+        >WinPilot</strong
+      ><span id="counts"></span>
+      <label
+        title="运行期间请求阻止空闲睡眠，屏幕仍可熄灭。电池供电时可能增加耗电，系统也可能限制请求。"
+        ><input id="awake" type="checkbox" disabled />防止自动睡眠</label
+      >
+      <label
+        ><input type="checkbox" id="login" disabled /> 登录 Windows 后启动
+        WinPilot</label
+      >
+    </header>
+    <nav>
+      <button id="homeTab" aria-pressed="true">系统概览</button>
+      <button id="tasksTab">服务管理</button>
+      <button id="configsTab">配置中心</button>
+      <button id="wslTab">WSL 管理</button>
+      <button id="updatesTab">软件更新</button>
+      <button id="powerTab">电源管理</button>
+      <button id="logsTab">运行日志</button>
+      <small>WinPilot · 0.6.0</small>
+    </nav>
+    <main id="homePage">
+      <div class="tools">
+        <h1>系统概览</h1>
+        <button id="quickAdd" class="primary">＋ 添加任务</button>
+      </div>
+      <p id="machine"></p>
+      <section class="resources">
+        <div>
+          处理器 <b id="cpu"></b><progress id="cpuBar" max="100"></progress>
+        </div>
+        <div>
+          物理内存 <b id="memory"></b
+          ><progress id="memoryBar" max="100"></progress>
+        </div>
+      </section>
+      <div class="tools">
+        <h2>服务状态</h2>
+        <button id="manage">管理任务</button>
+      </div>
+      <div id="summary" class="ledger"></div>
+      <p id="policyLine"></p>
+      <button id="goConfigs">查看服务配置</button>
+    </main>
+    <main id="configsPage" hidden>
+      <section class="tools">
+        <h1>配置中心</h1>
+        <button id="syncConfig">刷新</button
+        ><button id="linkFile" class="primary">＋ 关联文件</button>
+      </section>
+      <p>
+        集中查看原文件，不复制内容。脚本用记事本打开，不会执行。访问 WSL
+        文件可能唤醒发行版。
+      </p>
+      <div class="tools">
+        <select id="serviceFilter" aria-label="按服务筛选"></select
+        ><input
+          id="fileSearch"
+          type="search"
+          placeholder="搜索路径或文件"
+          aria-label="搜索配置"
+        />
+      </div>
+      <div id="fileList"></div>
+      <h2>关联的 Windows 计划任务</h2>
+      <p id="scheduleNote"></p>
+      <div id="linkedTasks" class="ledger"></div>
+    </main>
+    <dialog id="linkDialog">
+      <h2>关联配置文件</h2>
+      <label
+        >服务名称<input
+          id="linkGroup"
+          list="knownGroups"
+          maxlength="64" /></label
+      ><datalist id="knownGroups"></datalist>
+      <div class="tools">
+        <button id="linkCancel">取消</button
+        ><button id="linkSelect" class="primary">选择本机文件</button>
+      </div>
+    </dialog>
+    <main id="powerPage" hidden>
+      <h1>电源管理</h1>
+      <p id="powerState"></p>
+      <section class="settings">
+        <label><input type="checkbox" id="prevent" />防止自动睡眠</label
+        ><label><input type="checkbox" id="onlyAC" />仅在接通电源时生效</label
+        ><label><input type="checkbox" id="display" />同时保持屏幕常亮</label
+        ><label
+          >持续时间<select id="duration">
+            <option value="0">持续至手动关闭</option>
+            <option value="60">1 小时</option>
+            <option value="120">2 小时</option>
+            <option value="240">4 小时</option>
+          </select></label
+        ><button id="applyPower" class="primary">应用策略</button>
+      </section>
+      <p>
+        只在 WinPilot
+        运行时生效。计时从应用时开始，断电暂停请求但不延长截止时间。不会修改系统电源计划。
+      </p>
+    </main>
+    <main id="updatesPage" hidden>
+      <div class="tools">
+        <h1>软件更新</h1>
+        <button id="batchUpdate">依次更新</button>
+      </div>
+      <p>
+        按自定义命令执行，不检测新版本。未配置的服务可在编辑任务时添加更新命令。
+      </p>
+      <div id="updateRows" class="ledger"></div>
+      <h2>最近更新记录</h2>
+      <pre id="history"></pre>
+    </main>
+    <main id="logsPage" hidden>
+      <h1>运行日志</h1>
+      <p>当前任务最近 64 KiB 输出，可按文本或日期片段筛选。</p>
+      <div class="tools">
+        <select id="logTask" aria-label="选择任务"></select
+        ><input
+          id="logQuery"
+          placeholder="筛选内容或时间"
+          aria-label="日志筛选"
+        />
+      </div>
+      <pre id="logView" tabindex="0"></pre>
+    </main>
+    <main id="tasksPage" hidden>
+      <section class="tools">
+        <h1>启动任务</h1>
+        <button id="scan">计划任务</button>
+        <button id="import">导入</button><button id="export">导出</button>
+        <input
+          id="search"
+          type="search"
+          placeholder="搜索名称或命令"
+          aria-label="搜索"
+        /><button class="primary" id="add">＋ 添加任务</button>
+      </section>
+      <section class="tools batch">
+        <select id="groupFilter" aria-label="按组筛选"></select
+        ><button id="startGroup">批量启动</button
+        ><button id="stopGroup">批量停止</button
+        ><button id="restartGroup">批量重启</button>
+      </section>
+      <section id="list"></section>
+      <section id="empty">
+        <h2>从一条命令开始</h2>
+        <p>选择模板或添加自己的命令。保存后，可先手动启动测试。</p>
+        <div id="templates"></div>
+        <p>已有计划任务的程序，请先确认不会重复启动。</p>
+      </section>
+      <section id="logs">
+        <div class="tools">
+          <h2 id="logname">运行日志</h2>
+          <label><input type="checkbox" id="follow" checked /> 跟随输出</label>
+        </div>
+        <pre tabindex="0" id="output">选择任务旁的「日志」查看最近输出。</pre>
+      </section>
+    </main>
+    <main id="wslPage" hidden>
+      <section class="tools">
+        <h1>WSL 发行版</h1>
+        <button id="reloadWSL">刷新状态</button>
+      </section>
+      <p id="wslMessage" role="status"></p>
+      <section id="wslList"></section>
+      <p>
+        唤醒只运行一次命令。需要持续运行时，请添加保活任务。已有的计划任务可能会再次唤醒已停止的发行版。
+      </p>
+    </main>
+    <footer>关闭窗口后仍在托盘运行 · 从托盘退出会停止托管进程</footer>
+    <dialog id="scheduler">
+      <div class="tools">
+        <h2>Windows 计划任务</h2>
+        <button id="closeScan">关闭</button>
+      </div>
+      <p>
+        仅列出当前用户普通权限的单程序任务。只复制启动动作，不复制触发器、不修改原计划。请核对脚本和参数，避免重复启动。
+      </p>
+      <input
+        id="filter"
+        type="search"
+        placeholder="按任务名称筛选"
+        aria-label="筛选计划任务"
+      />
+      <div id="candidates"></div>
+    </dialog>
+    <dialog id="editor">
+      <form id="form">
+        <div class="tools">
+          <h2 id="heading">添加任务</h2>
+          <button type="button" id="cancel">取消</button>
+        </div>
+        <div class="options">
+          <button type="button" id="choose">选择程序或脚本</button
+          ><button type="button" id="folder">选择工作目录</button>
+        </div>
+        <div class="pair">
+          <label
+            >服务分组<input
+              id="group"
+              maxlength="64"
+              placeholder="未分组"
+              list="knownGroups" /></label
+          ><label
+            >启动顺序（同批次小号优先）<input
+              id="priority"
+              type="number"
+              min="0"
+              max="999"
+          /></label>
+        </div>
+        <label id="presets">快速填入<select id="preset"></select></label>
+        <label id="distros" hidden
+          >WSL 发行版<select id="distro"></select
+        ></label>
+        <div class="pair">
+          <label
+            >名称<input
+              id="name"
+              required
+              maxlength="80"
+              placeholder="例如 Pi Web" /></label
+          ><label
+            >运行方式<select id="mode">
+              <option value="service">后台服务</option>
+              <option value="native">原生 EXE（一次性，不经过 CMD）</option>
+              <option value="terminal">交互终端</option>
+              <option value="once">一次性命令（不托管子进程）</option>
+            </select></label
+          >
+        </div>
+        <label
+          ><span id="syntax">启动命令 · CMD 语法</span
+          ><input
+            required
+            id="command"
+            placeholder='例如 pi-web 或 powershell.exe -NoProfile -File "D:\my script.ps1"'
+        /></label>
+        <label
+          >工作目录<input id="dir" placeholder="留空使用用户主目录"
+        /></label>
+        <div class="options">
+          <label><input type="checkbox" id="auto" /> 随 WinPilot 启动</label
+          ><label
+            >延迟（秒）<input
+              type="number"
+              id="delay"
+              min="0"
+              max="86400"
+              required /></label
+          ><label><input type="checkbox" id="keep" /> 异常退出重试</label>
+        </div>
+        <label
+          >本机健康检查（可选，端口占用时阻止重复启动）<input
+            id="health"
+            placeholder="例如 8384 或 http://127.0.0.1:8080/health"
+        /></label>
+        <label id="stopField"
+          >停止命令（可选，等待 15 秒后强制停止）<input
+            id="stop"
+            placeholder="使用程序提供的正常关闭命令，留空则直接结束进程树"
+        /></label>
+        <details id="updates">
+          <summary>更新设置</summary>
+          <label
+            >更新命令<input
+              id="update"
+              placeholder="例如 scoop update syncthing" /></label
+          ><label
+            >每天执行时间（留空仅手动）<input type="time" id="daily"
+          /></label>
+          <p>
+            更新会先停止后台服务（超时强制结束），完成后尝试重新启动。交互任务运行时跳过定时更新。
+          </p>
+        </details>
+        <p id="hint"></p>
+        <p id="error" role="alert"></p>
+        <button class="primary" id="save">保存任务</button>
+      </form>
+    </dialog>
+    <dialog id="confirm">
+      <h2 id="question"></h2>
+      <p id="detail"></p>
+      <div class="options">
+        <button id="no">取消</button
+        ><button id="yes" class="primary">确认</button>
+      </div>
+    </dialog>
+    <div role="status" id="notice" hidden></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

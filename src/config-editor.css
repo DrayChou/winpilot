@@ -1,0 +1,46 @@
+#configEditor {
+  width: min(1080px, 94vw);
+  height: 90vh;
+  max-height: 90vh;
+  padding: 18px;
+  overflow: auto;
+}
+#configEditor[open] {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(180px, 1fr) auto;
+  gap: 10px;
+}
+#configEditor h2,
+#configEditor small,
+#configEditor span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+#configEditor span {
+  flex: 1;
+}
+#configEditor #source,
+#configEditor pre {
+  height: 100%;
+  min-width: 0;
+  overflow: auto;
+  margin: 0;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+#configEditor .cm-editor {
+  height: 100%;
+  font-size: 14px;
+}
+#configEditor .cm-scroller {
+  font-family: Consolas, monospace;
+}
+#configEditor .tools button:last-child {
+  margin-left: 0;
+}
+#configEditor .tools:first-child button {
+  margin-left: auto;
+}
+#configEditor select {
+  max-width: 255px;
+}
